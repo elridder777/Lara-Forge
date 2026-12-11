@@ -1,0 +1,6 @@
+{
+  "name": "LaraForge",
+  "description": "Laravel zip codebase inspector, automated security and architecture auditor, and feature upgrader with diff review and zip export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
