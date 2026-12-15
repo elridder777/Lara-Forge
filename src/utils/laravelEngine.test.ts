@@ -10,6 +10,7 @@ import {
 } from './laravelParser';
 import { analyzeLaravelProject, computeLineDiff } from './laravelAnalyzer';
 import { createSampleLaravelZipBytes } from './sampleLaravelProject';
+import { tokenizeCodeLine } from './syntaxHighlight';
 import { AuditSeverity, LaravelLayer } from '../types/laravel';
 
 test('detectCommonRootPrefix strips outer archive wrapper folder without stripping Laravel root folders', () => {
@@ -98,3 +99,25 @@ test('computeLineDiff accurately marks context, additions, and removals with lin
   assert.equal(removes.length, 1);
   assert.equal(adds.length, 3);
 });
+
+test('tokenizeCodeLine classifies PHP keywords, variables, types, strings, and comments', () => {
+  const phpLine = "    $order = Order::create(['status' => 'pending']); // init";
+  const tokens = tokenizeCodeLine(phpLine, 'app/Http/Controllers/OrderController.php');
+
+  assert.ok(tokens.some((t) => t.kind === 'variable' && t.text === '$order'));
+  assert.ok(tokens.some((t) => t.kind === 'type' && t.text === 'Order'));
+  assert.ok(tokens.some((t) => t.kind === 'string' && t.text === "'status'"));
+  assert.ok(tokens.some((t) => t.kind === 'comment' && t.text === '// init'));
+
+  const envTokens = tokenizeCodeLine('APP_DEBUG=true', '.env.example');
+  assert.deepEqual(envTokens, [
+    { kind: 'variable', text: 'APP_DEBUG' },
+    { kind: 'plain', text: '=' },
+    { kind: 'keyword', text: 'true' },
+  ]);
+
+  const jsonTokens = tokenizeCodeLine('  "laravel/framework": "^10.10",', 'composer.json');
+  assert.ok(jsonTokens.some((t) => t.kind === 'variable' && t.text === '"laravel/framework"'));
+  assert.ok(jsonTokens.some((t) => t.kind === 'string' && t.text === '"^10.10"'));
+});
+

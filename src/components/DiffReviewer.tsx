@@ -84,13 +84,16 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
 
   if (items.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center p-12 text-center bg-slate-50">
+      <div className="flex-1 flex items-center justify-center p-12 text-center bg-slate-50 dark:bg-slate-950">
         <div className="max-w-md space-y-3">
-          <GitCompare className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
-          <h2 className="font-display text-lg font-semibold text-slate-900">
+          <GitCompare
+            className="w-8 h-8 text-slate-400 dark:text-slate-500 mx-auto"
+            aria-hidden="true"
+          />
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             No file changes to review yet
           </h2>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             Edit any file in Code Explorer or generate a feature upgrade in Audit & Updates to
             inspect line-by-line diffs here.
           </p>
@@ -107,12 +110,16 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-w-0 bg-white">
-      <div className="w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col">
-        <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+    <div className="flex-1 flex flex-col lg:flex-row min-w-0 bg-white dark:bg-slate-950">
+      <div className="w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-sm font-semibold text-slate-900">Changed Files</h2>
-            <p className="text-xs text-slate-500 tabular-nums">{items.length} pending or applied</p>
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Changed Files
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {items.length} pending or applied
+            </p>
           </div>
           {proposal && proposal.changes.length > 0 && (
             <button
@@ -125,7 +132,7 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
           )}
         </div>
 
-        <ul className="flex-1 overflow-y-auto divide-y divide-slate-100">
+        <ul className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
           {items.map((item) => {
             const isSelected = activeItem?.path === item.path;
             return (
@@ -133,27 +140,31 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedDiffPath(item.path)}
-                  className={`w-full text-left px-4 py-3 space-y-1 transition-colors ${
-                    isSelected ? 'bg-rose-50' : 'hover:bg-slate-50'
+                  className={`w-full text-left px-4 py-3 space-y-1 ${
+                    isSelected
+                      ? 'bg-rose-50 dark:bg-rose-950/60'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-medium text-slate-900 truncate">
+                    <span className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
                       {item.path}
                     </span>
                     <span
                       className={`text-[11px] font-semibold shrink-0 ${
                         item.source === 'staged'
-                          ? 'text-emerald-700'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : item.actionLabel === 'Added'
-                            ? 'text-emerald-700'
-                            : 'text-amber-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
                       }`}
                     >
                       {item.actionLabel}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 truncate">{item.summary}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {item.summary}
+                  </p>
                 </button>
               </li>
             );
@@ -162,17 +173,17 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
       </div>
 
       {activeItem && (
-        <div className="flex-1 flex flex-col min-w-0">
-          <div className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-950">
+          <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="font-mono text-sm font-semibold text-slate-900 truncate">
+              <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {activeItem.path}
               </p>
-              <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
-                <span className="text-emerald-700">+{stats.added}</span>
-                <span className="mx-1.5 text-slate-300">/</span>
-                <span className="text-rose-700">-{stats.removed}</span>
-                <span className="mx-2 text-slate-300">·</span>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
+                <span className="text-emerald-700 dark:text-emerald-400">+{stats.added}</span>
+                <span className="mx-1.5 text-slate-300 dark:text-slate-600">/</span>
+                <span className="text-rose-700 dark:text-rose-400">-{stats.removed}</span>
+                <span className="mx-2 text-slate-300 dark:text-slate-600">·</span>
                 <span className="font-sans">{activeItem.summary}</span>
               </p>
             </div>
@@ -191,7 +202,7 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
                 <button
                   type="button"
                   onClick={() => onRevertAppliedFile(activeItem.path)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-md whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   Revert File
@@ -200,22 +211,22 @@ export const DiffReviewer: React.FC<DiffReviewerProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto font-mono text-xs leading-6 bg-white">
+          <div className="flex-1 overflow-auto font-mono text-xs leading-6 bg-white dark:bg-slate-950">
             {diffLines.map((line, index) => (
               <div
                 key={index}
-                className={`flex border-b border-slate-100/70 ${
+                className={`flex border-b border-slate-100/70 dark:border-slate-900 ${
                   line.type === 'add'
-                    ? 'bg-emerald-50 text-emerald-950'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-200'
                     : line.type === 'remove'
-                      ? 'bg-rose-50 text-rose-950'
-                      : 'bg-white text-slate-800'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-950 dark:text-rose-200'
+                      : 'bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200'
                 }`}
               >
-                <span className="w-12 px-2 text-right select-none text-slate-400 tabular-nums shrink-0 border-r border-slate-100">
+                <span className="w-12 px-2 text-right select-none text-slate-400 dark:text-slate-600 tabular-nums shrink-0 border-r border-slate-100 dark:border-slate-800">
                   {line.oldLineNumber ?? ''}
                 </span>
-                <span className="w-12 px-2 text-right select-none text-slate-400 tabular-nums shrink-0 border-r border-slate-100">
+                <span className="w-12 px-2 text-right select-none text-slate-400 dark:text-slate-600 tabular-nums shrink-0 border-r border-slate-100 dark:border-slate-800">
                   {line.newLineNumber ?? ''}
                 </span>
                 <span className="w-6 text-center select-none font-semibold shrink-0">

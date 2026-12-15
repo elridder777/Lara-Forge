@@ -73,15 +73,15 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
   return (
     <aside
       aria-label="Laravel project files"
-      className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white flex flex-col max-h-80 lg:max-h-none"
+      className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col max-h-80 lg:max-h-none"
     >
-      <div className="p-3 border-b border-slate-200 space-y-2.5">
+      <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
         <div className="relative">
           <label htmlFor="file-search-input" className="sr-only">
             Filter project files
           </label>
           <Search
-            className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -90,19 +90,19 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter files..."
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-rose-500"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
           />
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+          <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 statusFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               All ({files.length})
@@ -110,10 +110,10 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
             <button
               type="button"
               onClick={() => setStatusFilter('changed')}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 statusFilter === 'changed'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               Changed ({changedCount})
@@ -124,7 +124,7 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
             type="button"
             onClick={() => setShowNewFileInput((prev) => !prev)}
             aria-label="Create new Laravel file"
-            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             New
@@ -142,7 +142,7 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
               value={newFilePath}
               onChange={(e) => setNewFilePath(e.target.value)}
               placeholder="app/Services/OrderService.php"
-              className="flex-1 min-w-0 px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:border-rose-500"
+              className="flex-1 min-w-0 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:border-rose-500"
             />
             <button
               type="submit"
@@ -156,18 +156,21 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
 
       <div className="flex-1 overflow-y-auto p-2 space-y-4">
         {groupedFiles.length === 0 ? (
-          <p className="px-2 py-4 text-xs text-slate-500 text-center">
+          <p className="px-2 py-4 text-xs text-slate-500 dark:text-slate-400 text-center">
             No matching files found.
           </p>
         ) : (
           groupedFiles.map(([layer, items]) => (
             <div key={layer} className="space-y-1">
-              <div className="px-2 flex items-center justify-between text-xs font-semibold text-slate-500">
+              <div className="px-2 flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
                 <span className="flex items-center gap-1.5 truncate">
-                  <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                  <FolderOpen
+                    className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
+                    aria-hidden="true"
+                  />
                   <span className="truncate">{layer}</span>
                 </span>
-                <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
                   {items.length}
                 </span>
               </div>
@@ -187,21 +190,25 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
                         aria-label={`Open ${file.path}`}
                         className={`w-full text-left px-2 py-1.5 rounded-md flex items-center justify-between gap-2 ${
                           isSelected
-                            ? 'bg-rose-50 text-rose-900 font-medium'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-900 dark:text-rose-200 font-medium'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
                         }`}
                       >
                         <div className="min-w-0 flex items-center gap-2">
                           <FileCode2
                             className={`w-3.5 h-3.5 shrink-0 ${
-                              isSelected ? 'text-rose-600' : 'text-slate-400'
+                              isSelected
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-slate-400 dark:text-slate-500'
                             }`}
                             aria-hidden="true"
                           />
                           <div className="min-w-0">
                             <p className="text-xs font-mono truncate">{fileName}</p>
                             {dirHint && (
-                              <p className="text-[11px] text-slate-400 truncate">{dirHint}</p>
+                              <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                                {dirHint}
+                              </p>
                             )}
                           </div>
                         </div>
@@ -209,7 +216,7 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
                         {file.status === 'modified' && (
                           <span
                             title="Modified"
-                            className="text-[11px] font-mono font-semibold text-amber-700 shrink-0"
+                            className="text-[11px] font-mono font-semibold text-amber-700 dark:text-amber-400 shrink-0"
                           >
                             M
                           </span>
@@ -217,7 +224,7 @@ export const FileTreeSidebar: React.FC<FileTreeSidebarProps> = ({
                         {file.status === 'added' && (
                           <span
                             title="Added"
-                            className="text-[11px] font-mono font-semibold text-emerald-700 shrink-0"
+                            className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400 shrink-0"
                           >
                             A
                           </span>

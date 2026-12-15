@@ -23,16 +23,18 @@ export const ExportView: React.FC<ExportViewProps> = ({
   const addedFiles = files.filter((f) => f.status === 'added');
 
   return (
-    <div className="flex-1 overflow-y-auto bg-slate-50 p-6">
+    <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="space-y-1">
-            <h2 className="font-display text-xl font-bold text-slate-900">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
               Export Updated Laravel Archive
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               Package all {files.length} source files from{' '}
-              <span className="font-mono text-slate-800">{metadata.projectName}</span>{' '}
+              <span className="font-mono text-slate-800 dark:text-slate-200">
+                {metadata.projectName}
+              </span>{' '}
               into a clean zip ready for Composer install and Artisan commands.
             </p>
           </div>
@@ -49,42 +51,42 @@ export const ExportView: React.FC<ExportViewProps> = ({
         </div>
 
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Export summary">
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <p className="text-xs text-slate-500">Total Exported Files</p>
-            <p className="font-display text-2xl font-bold text-slate-900 tabular-nums mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Total Exported Files</p>
+            <p className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
               {files.length}
             </p>
           </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <p className="text-xs text-slate-500">Modified Files</p>
-            <p className="font-display text-2xl font-bold text-amber-700 tabular-nums mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Modified Files</p>
+            <p className="font-display text-2xl font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-1">
               {modifiedFiles.length}
             </p>
           </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
-            <p className="text-xs text-slate-500">Newly Added Files</p>
-            <p className="font-display text-2xl font-bold text-emerald-700 tabular-nums mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Newly Added Files</p>
+            <p className="font-display text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
               {addedFiles.length}
             </p>
           </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="font-display text-base font-semibold text-slate-900">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
               Change Manifest
             </h3>
-            <span className="text-xs text-slate-500 tabular-nums">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {modifiedFiles.length + addedFiles.length} changed
             </span>
           </div>
 
           {modifiedFiles.length === 0 && addedFiles.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
+            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               No files have been modified or added yet. You can still export the normalized archive.
             </div>
           ) : (
-            <ul className="divide-y divide-slate-200">
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
               {[...addedFiles, ...modifiedFiles].map((file) => (
                 <li
                   key={file.path}
@@ -93,14 +95,19 @@ export const ExportView: React.FC<ExportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenFile(file.path)}
-                    className="inline-flex items-center gap-2 font-mono text-slate-900 hover:text-rose-600 truncate"
+                    className="inline-flex items-center gap-2 font-mono text-slate-900 dark:text-slate-100 hover:text-rose-600 dark:hover:text-rose-400 truncate"
                   >
-                    <FileCheck2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                    <FileCheck2
+                      className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0"
+                      aria-hidden="true"
+                    />
                     <span className="truncate">{file.path}</span>
                   </button>
                   <span
                     className={`font-mono font-semibold shrink-0 ${
-                      file.status === 'added' ? 'text-emerald-700' : 'text-amber-700'
+                      file.status === 'added'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-amber-700 dark:text-amber-400'
                     }`}
                   >
                     {file.status === 'added' ? 'ADDED' : 'MODIFIED'}
@@ -112,7 +119,7 @@ export const ExportView: React.FC<ExportViewProps> = ({
         </section>
 
         {artisanCommands.length > 0 && (
-          <section className="bg-slate-900 text-slate-100 rounded-xl p-5 space-y-2">
+          <section className="bg-slate-900 dark:bg-slate-900 border border-slate-800 text-slate-100 rounded-xl p-5 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
               <Terminal className="w-4 h-4" aria-hidden="true" />
               <span>Run After Extracting Updated Zip</span>
