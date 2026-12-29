@@ -16,6 +16,8 @@ interface InputFile {
 
 interface UpgradeRequestBody {
   projectName?: string;
+  stack?: 'php-laravel' | 'rust-laravel' | 'hybrid';
+  frameworkLabel?: string;
   laravelVersion?: string;
   phpVersion?: string;
   instruction?: string;
@@ -25,6 +27,8 @@ interface UpgradeRequestBody {
 
 interface DeepAuditRequestBody {
   projectName?: string;
+  stack?: 'php-laravel' | 'rust-laravel' | 'hybrid';
+  frameworkLabel?: string;
   laravelVersion?: string;
   phpVersion?: string;
   files?: InputFile[];
@@ -48,15 +52,49 @@ function getGeminiClient(): GoogleGenAI {
 function selectRelevantFiles(files: InputFile[], targetPaths: string[] = []): InputFile[] {
   const prioritySet = new Set(targetPaths);
   const scored = files.map((file) => {
+    const lower = file.path.toLowerCase();
     let score = 0;
     if (prioritySet.has(file.path)) score += 100;
-    if (file.path === 'composer.json' || file.path === '.env.example') score += 50;
-    if (file.path.startsWith('routes/')) score += 40;
-    if (file.path.startsWith('app/Http/Controllers/')) score += 35;
-    if (file.path.startsWith('app/Models/')) score += 30;
-    if (file.path.startsWith('app/Http/Requests/') || file.path.startsWith('app/Http/Resources/')) score += 25;
-    if (file.path.startsWith('database/migrations/')) score += 20;
-    if (file.path.startsWith('config/')) score += 10;
+    if (
+      lower === 'composer.json' ||
+      lower === 'cargo.toml' ||
+      lower === '.env.example'
+    ) {
+      score += 50;
+    }
+    if (lower.startsWith('routes/') || lower === 'src/app.rs' || lower === 'src/routes.rs') {
+      score += 40;
+    }
+    if (
+      lower.startsWith('app/http/controllers/') ||
+      lower.startsWith('src/controllers/') ||
+      lower.startsWith('src/handlers/')
+    ) {
+      score += 35;
+    }
+    if (
+      lower.startsWith('app/models/') ||
+      lower.startsWith('src/models/') ||
+      lower.startsWith('src/entities/')
+    ) {
+      score += 30;
+    }
+    if (
+      lower.startsWith('app/http/requests/') ||
+      lower.startsWith('app/http/resources/') ||
+      lower.startsWith('src/middleware/') ||
+      lower.startsWith('src/requests/')
+    ) {
+      score += 25;
+    }
+    if (
+      lower.startsWith('database/migrations/') ||
+      lower.startsWith('migration/src/') ||
+      lower.startsWith('migrations/')
+    ) {
+      score += 20;
+    }
+    if (lower.startsWith('config/')) score += 10;
     return { file, score };
   });
 
@@ -83,6 +121,30 @@ function selectRelevantFiles(files: InputFile[], targetPaths: string[] = []): In
   return selected;
 }
 
+function getUpgradeSystemInstruction(stack?: string, frameworkLabel?: string): string {
+  if (stack === 'rust-laravel') {
+    return `You are a Principal Rust Web Architect specializing in Laravel-inspired Rust frameworks (${frameworkLabel ?? 'Loco.rs / Axum / Actix Web'}). Inspect the provided Rust codebase and generate clean, idiomatic, production-grade Rust updates and new feature files. Avoid .unwrap()/.expect() in request handlers, use Result error propagation, parameterized SQL queries (SeaORM/SQLx), typed validation structs (validator), explicit CORS allow-lists, and async integration tests. For follow-up commands use cargo commands (e.g. cargo check, cargo test, cargo loco db migrate). Return ONLY complete file contents for modified or newly created files (never return partial snippets or placeholders). Set action to "update" if the path already exists in the file inventory, or "create" if it is a new file.`;
+  }
+
+  if (stack === 'hybrid') {
+    return `You are a Principal Full-Stack Architect specializing in hybrid PHP Laravel and Rust (${frameworkLabel ?? 'Laravel + Rust'}) codebases. Generate clean, idiomatic PSR-12 PHP and safe async Rust code with strict typing, validation, parameterized queries, and proper error handling. Return ONLY complete file contents for modified or newly created files (never return partial snippets or placeholders). Set action to "update" if the path already exists in the file inventory, or "create" if it is a new file.`;
+  }
+
+  return 'You are a Principal Laravel Architect. Inspect the provided Laravel codebase and generate clean, production-grade PHP/Laravel code updates and new feature files. Always follow PSR-12, Laravel 10/11 conventions, strict return types, FormRequest validation, Eloquent best practices (explicit $fillable, casts, eager loading), and parameterized queries. Return ONLY complete file contents for modified or newly created files (never return partial snippets or placeholders like "// ... existing code"). Set action to "update" if the path already exists in the file inventory, or "create" if it is a new file.';
+}
+
+function getAuditSystemInstruction(stack?: string, frameworkLabel?: string): string {
+  if (stack === 'rust-laravel') {
+    return `You are a Principal Rust Web Architect reviewing a Laravel-inspired Rust application (${frameworkLabel ?? 'Loco.rs / Axum / Actix Web'}). Identify 3 to 5 high-impact feature opportunities, security hardening steps (removing panics/unwrap, parameterizing SQL, CORS tightening), performance improvements (pagination, pooling), or testing upgrades tailored specifically to the uploaded Rust codebase. Return actionable recommendations with exact file paths and a ready-to-run implementation prompt.`;
+  }
+
+  if (stack === 'hybrid') {
+    return `You are a Principal Architect reviewing a hybrid PHP Laravel + Rust (${frameworkLabel ?? 'Laravel + Rust'}) application. Identify 3 to 5 high-impact security hardening, performance, architecture, or testing improvements across both the PHP and Rust layers. Return actionable recommendations with exact file paths and a ready-to-run implementation prompt.`;
+  }
+
+  return 'You are a Principal Laravel Architect conducting a codebase review. Identify 3 to 5 high-impact feature opportunities, security hardening steps, or Laravel modernization upgrades tailored specifically to the uploaded codebase. Return actionable recommendations with exact file paths and a ready-to-run implementation prompt.';
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
@@ -104,7 +166,7 @@ async function startServer(): Promise<void> {
         return;
       }
       if (files.length === 0) {
-        res.status(400).json({ error: 'No Laravel project files were provided.' });
+        res.status(400).json({ error: 'No project files were provided.' });
         return;
       }
 
@@ -116,9 +178,10 @@ async function startServer(): Promise<void> {
         .join('\n\n');
 
       const prompt = [
-        `Project: ${body.projectName ?? 'laravel-app'}`,
-        `Laravel constraint: ${body.laravelVersion ?? 'Unknown'}`,
-        `PHP constraint: ${body.phpVersion ?? 'Unknown'}`,
+        `Project: ${body.projectName ?? 'project'}`,
+        `Stack: ${body.stack ?? 'php-laravel'} (${body.frameworkLabel ?? 'Laravel'})`,
+        `Framework version: ${body.laravelVersion ?? 'Unknown'}`,
+        `Runtime constraint: ${body.phpVersion ?? 'Unknown'}`,
         '',
         'Full file inventory:',
         fileInventory,
@@ -133,8 +196,7 @@ async function startServer(): Promise<void> {
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
-          systemInstruction:
-            'You are a Principal Laravel Architect. Inspect the provided Laravel codebase and generate clean, production-grade PHP/Laravel code updates and new feature files. Always follow PSR-12, Laravel 10/11 conventions, strict return types, FormRequest validation, Eloquent best practices (explicit $fillable, casts, eager loading), and parameterized queries. Return ONLY complete file contents for modified or newly created files (never return partial snippets or placeholders like "// ... existing code"). Set action to "update" if the path already exists in the file inventory, or "create" if it is a new file.',
+          systemInstruction: getUpgradeSystemInstruction(body.stack, body.frameworkLabel),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -151,7 +213,7 @@ async function startServer(): Promise<void> {
               artisanCommands: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Follow-up artisan or composer commands the developer should run locally.',
+                description: 'Follow-up artisan, composer, or cargo commands the developer should run locally.',
               },
               changes: {
                 type: Type.ARRAY,
@@ -160,7 +222,7 @@ async function startServer(): Promise<void> {
                   properties: {
                     path: {
                       type: Type.STRING,
-                      description: 'Relative Laravel file path (e.g. app/Http/Controllers/OrderController.php).',
+                      description: 'Relative file path (e.g. app/Http/Controllers/OrderController.php or src/controllers/orders.rs).',
                     },
                     action: {
                       type: Type.STRING,
@@ -193,7 +255,7 @@ async function startServer(): Promise<void> {
       const parsed = JSON.parse(rawText);
       res.json(parsed);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to generate Laravel updates.';
+      const message = error instanceof Error ? error.message : 'Failed to generate project updates.';
       res.status(500).json({ error: message });
     }
   });
@@ -203,7 +265,7 @@ async function startServer(): Promise<void> {
       const body = req.body as DeepAuditRequestBody;
       const files = Array.isArray(body.files) ? body.files : [];
       if (files.length === 0) {
-        res.status(400).json({ error: 'No Laravel project files were provided.' });
+        res.status(400).json({ error: 'No project files were provided.' });
         return;
       }
 
@@ -215,17 +277,16 @@ async function startServer(): Promise<void> {
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Project: ${body.projectName ?? 'laravel-app'} (Laravel ${body.laravelVersion ?? 'unknown'}, PHP ${body.phpVersion ?? 'unknown'})\n\n${contextBundle}`,
+        contents: `Project: ${body.projectName ?? 'project'} (${body.frameworkLabel ?? 'Laravel'} ${body.laravelVersion ?? 'unknown'}, ${body.phpVersion ?? 'unknown'})\n\n${contextBundle}`,
         config: {
-          systemInstruction:
-            'You are a Principal Laravel Architect conducting a codebase review. Identify 3 to 5 high-impact feature opportunities, security hardening steps, or Laravel modernization upgrades tailored specifically to the uploaded codebase. Return actionable recommendations with exact file paths and a ready-to-run implementation prompt.',
+          systemInstruction: getAuditSystemInstruction(body.stack, body.frameworkLabel),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
               architectureSummary: {
                 type: Type.STRING,
-                description: '2-3 sentence summary of what this Laravel application does and its overall structure.',
+                description: '2-3 sentence summary of what this application does and its overall structure.',
               },
               recommendations: {
                 type: Type.ARRAY,

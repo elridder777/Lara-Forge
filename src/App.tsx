@@ -16,6 +16,7 @@ import {
 } from './utils/laravelParser';
 import { analyzeLaravelProject } from './utils/laravelAnalyzer';
 import { createSampleLaravelZipBytes } from './utils/sampleLaravelProject';
+import { createSampleRustZipBytes } from './utils/sampleRustProject';
 import { TopBar, WorkspaceTab } from './components/TopBar';
 import { EmptyDropzone } from './components/EmptyDropzone';
 import { FileTreeSidebar } from './components/FileTreeSidebar';
@@ -119,7 +120,7 @@ export default function App() {
       const parsed = await parseLaravelZipBuffer(bytes);
       if (parsed.files.length === 0) {
         setZipError(
-          'No readable Laravel source files were found inside this archive (only vendor/binary files were present).'
+          'No readable Laravel or Rust source files were found inside this archive (only vendor/target/binary files were present).'
         );
         setFiles([]);
         setRawMetadata(null);
@@ -131,7 +132,10 @@ export default function App() {
 
       const defaultFile =
         parsed.files.find((f) => f.path === 'routes/api.php') ??
+        parsed.files.find((f) => f.path === 'src/controllers/orders.rs') ??
+        parsed.files.find((f) => f.path === 'src/app.rs') ??
         parsed.files.find((f) => f.path === 'composer.json') ??
+        parsed.files.find((f) => f.path === 'Cargo.toml') ??
         parsed.files[0];
       setSelectedPath(defaultFile?.path ?? null);
       setActiveTab('audit');
@@ -157,12 +161,19 @@ export default function App() {
     await loadArchiveBytes(sampleBytes);
   }, [loadArchiveBytes]);
 
+  const handleLoadRustSample = useCallback(async () => {
+    const sampleBytes = await createSampleRustZipBytes();
+    await loadArchiveBytes(sampleBytes);
+  }, [loadArchiveBytes]);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
+    if (params.get('autostart') === 'rust') {
+      void handleLoadRustSample();
+    } else if (params.get('autostart') === '1') {
       void handleLoadSample();
     }
-  }, [handleLoadSample]);
+  }, [handleLoadSample, handleLoadRustSample]);
 
   const handleSaveFileContent = (path: string, newContent: string) => {
     setFiles((prev) =>
@@ -237,6 +248,8 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectName: metadata.projectName,
+          stack: metadata.stack,
+          frameworkLabel: metadata.frameworkLabel,
           laravelVersion: metadata.laravelVersion,
           phpVersion: metadata.phpVersion,
           instruction,
@@ -271,6 +284,8 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectName: metadata.projectName,
+          stack: metadata.stack,
+          frameworkLabel: metadata.frameworkLabel,
           laravelVersion: metadata.laravelVersion,
           phpVersion: metadata.phpVersion,
           files: files.map((f) => ({ path: f.path, content: f.content })),
@@ -414,6 +429,7 @@ export default function App() {
         <EmptyDropzone
           onUploadZip={handleUploadZip}
           onLoadSample={handleLoadSample}
+          onLoadRustSample={handleLoadRustSample}
           isLoading={isParsingZip}
           error={zipError}
           theme={theme}
@@ -427,16 +443,22 @@ export default function App() {
                 {metadata.projectName}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono">Laravel {metadata.laravelVersion}</span>
+              <span className="font-mono">
+                {metadata.frameworkLabel} {metadata.laravelVersion}
+              </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono">PHP {metadata.phpVersion}</span>
+              <span className="font-mono">
+                {metadata.stack === 'php-laravel'
+                  ? `PHP ${metadata.phpVersion}`
+                  : metadata.phpVersion}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{metadata.totalFiles} source files</span>
               {metadata.skippedEntries > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums text-slate-500 dark:text-slate-500">
-                    {metadata.skippedEntries} vendor/binary skipped
+                    {metadata.skippedEntries} vendor/target/binary skipped
                   </span>
                 </>
               )}

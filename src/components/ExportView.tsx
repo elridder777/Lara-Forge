@@ -35,7 +35,12 @@ export const ExportView: React.FC<ExportViewProps> = ({
               <span className="font-mono text-slate-800 dark:text-slate-200">
                 {metadata.projectName}
               </span>{' '}
-              into a clean zip ready for Composer install and Artisan commands.
+              into a clean zip ready for{' '}
+              {metadata.stack === 'rust-laravel'
+                ? 'cargo build and migration commands.'
+                : metadata.stack === 'hybrid'
+                  ? 'Composer and Cargo commands.'
+                  : 'Composer install and Artisan commands.'}
             </p>
           </div>
 

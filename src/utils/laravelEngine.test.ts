@@ -5,11 +5,13 @@ import {
   detectCommonRootPrefix,
   exportLaravelZipBlob,
   normalizeZipPath,
+  parseCargoToml,
   parseLaravelZipBuffer,
   shouldSkipZipEntry,
 } from './laravelParser';
 import { analyzeLaravelProject, computeLineDiff } from './laravelAnalyzer';
 import { createSampleLaravelZipBytes } from './sampleLaravelProject';
+import { createSampleRustZipBytes } from './sampleRustProject';
 import { tokenizeCodeLine } from './syntaxHighlight';
 import { AuditSeverity, LaravelLayer } from '../types/laravel';
 
@@ -120,4 +122,84 @@ test('tokenizeCodeLine classifies PHP keywords, variables, types, strings, and c
   assert.ok(jsonTokens.some((t) => t.kind === 'variable' && t.text === '"laravel/framework"'));
   assert.ok(jsonTokens.some((t) => t.kind === 'string' && t.text === '"^10.10"'));
 });
+
+test('supports Laravel-for-Rust (Loco.rs / Axum / SeaORM) zip parsing, Cargo.toml, audits, and export roundtrip', async () => {
+  assert.equal(shouldSkipZipEntry('target/debug/acme'), true);
+  assert.equal(shouldSkipZipEntry('Cargo.lock'), true);
+  assert.equal(shouldSkipZipEntry('Cargo.toml'), false);
+  assert.equal(shouldSkipZipEntry('src/controllers/orders.rs'), false);
+  assert.equal(shouldSkipZipEntry('assets/views/welcome.tera'), false);
+
+  assert.equal(classifyLaravelLayer('src/app.rs'), LaravelLayer.ROUTES);
+  assert.equal(classifyLaravelLayer('src/controllers/orders.rs'), LaravelLayer.CONTROLLERS);
+  assert.equal(classifyLaravelLayer('src/models/orders.rs'), LaravelLayer.MODELS);
+  assert.equal(classifyLaravelLayer('migration/src/m20250110_000001_create_orders.rs'), LaravelLayer.MIGRATIONS);
+  assert.equal(classifyLaravelLayer('assets/views/welcome.tera'), LaravelLayer.VIEWS);
+
+  const cargo = parseCargoToml(`[package]
+name = "demo-rs"
+edition = "2021"
+rust-version = "1.81"
+
+[dependencies]
+loco-rs = "0.13"
+sea-orm = { version = "1.1", features = ["sqlx-postgres"] }
+`);
+  assert.equal(cargo.name, 'demo-rs');
+  assert.equal(cargo.edition, '2021');
+  assert.equal(cargo.rustVersion, '1.81');
+  assert.equal(cargo.dependencies['loco-rs'], '0.13');
+  assert.equal(cargo.dependencies['sea-orm'], '1.1');
+
+  const bytes = await createSampleRustZipBytes();
+  const parsed = await parseLaravelZipBuffer(bytes);
+  assert.equal(parsed.metadata.stack, 'rust-laravel');
+  assert.equal(parsed.metadata.projectName, 'acme-commerce-rs');
+  assert.equal(parsed.metadata.frameworkLabel, 'Loco.rs');
+  assert.equal(parsed.metadata.laravelVersion, '0.13');
+  assert.equal(parsed.metadata.counts.controllers, 2);
+  assert.equal(parsed.metadata.counts.models, 2);
+  assert.equal(parsed.metadata.counts.migrations, 1);
+
+  const findings = analyzeLaravelProject(parsed.files, parsed.metadata);
+  assert.ok(findings.some((f) => f.severity === AuditSeverity.CRITICAL && f.id.includes('rust-unwrap')));
+  assert.ok(findings.some((f) => f.severity === AuditSeverity.CRITICAL && f.id.includes('rust-raw-sql')));
+  assert.ok(findings.some((f) => f.id.includes('rust-permissive-cors')));
+  assert.ok(findings.some((f) => f.id === 'rust-missing-validator'));
+  assert.ok(findings.some((f) => f.id.includes('rust-migration-down')));
+  assert.ok(findings.some((f) => f.id === 'missing-feature-tests'));
+
+  const modifiedFiles = parsed.files.map((file) =>
+    file.path === 'src/controllers/orders.rs'
+      ? { ...file, content: file.content.replace('.unwrap()', '?') }
+      : file
+  );
+  const exportedBlob = await exportLaravelZipBlob(modifiedFiles);
+  const reparsed = await parseLaravelZipBuffer(await exportedBlob.arrayBuffer());
+  const updatedOrders = reparsed.files.find((f) => f.path === 'src/controllers/orders.rs');
+  assert.ok(updatedOrders?.content.includes('OrderEntity::find().all(&ctx.db).await?;'));
+});
+
+test('tokenizeCodeLine highlights Rust and TOML tokens', () => {
+  const rustAttr = tokenizeCodeLine('#[derive(Debug, Serialize)]', 'src/models/orders.rs');
+  assert.ok(rustAttr.some((t) => t.kind === 'tag' && t.text === '#[derive(Debug, Serialize)]'));
+
+  const rustFn = tokenizeCodeLine("pub async fn show<'a>(State(ctx): State<AppContext>) -> Result<Response> {", 'src/controllers/orders.rs');
+  assert.ok(rustFn.some((t) => t.kind === 'keyword' && t.text === 'pub'));
+  assert.ok(rustFn.some((t) => t.kind === 'keyword' && t.text === 'async'));
+  assert.ok(rustFn.some((t) => t.kind === 'variable' && t.text === "'a"));
+  assert.ok(rustFn.some((t) => t.kind === 'type' && t.text === 'AppContext'));
+
+  const rustMacro = tokenizeCodeLine('    let sql = format!("SELECT 1");', 'src/controllers/orders.rs');
+  assert.ok(rustMacro.some((t) => t.kind === 'tag' && t.text === 'format!'));
+  assert.ok(rustMacro.some((t) => t.kind === 'string' && t.text === '"SELECT 1"'));
+
+  const tomlSection = tokenizeCodeLine('[dependencies]', 'Cargo.toml');
+  assert.deepEqual(tomlSection, [{ kind: 'tag', text: '[dependencies]' }]);
+
+  const tomlDep = tokenizeCodeLine('loco-rs = "0.13"', 'Cargo.toml');
+  assert.ok(tomlDep.some((t) => t.kind === 'variable' && t.text === 'loco-rs '));
+  assert.ok(tomlDep.some((t) => t.kind === 'string' && t.text === '"0.13"'));
+});
+
 

@@ -31,7 +31,7 @@ interface AuditAndUpgradePanelProps {
   onOpenFile: (path: string) => void;
 }
 
-const FEATURE_PRESETS = [
+const PHP_FEATURE_PRESETS = [
   {
     label: 'Add Sanctum Auth',
     prompt:
@@ -54,6 +54,29 @@ const FEATURE_PRESETS = [
   },
 ];
 
+const RUST_FEATURE_PRESETS = [
+  {
+    label: 'Remove unwrap() & Panics',
+    prompt:
+      'Replace all .unwrap() and .expect() calls in src/controllers/*.rs with proper Result error propagation and structured HTTP error responses.',
+  },
+  {
+    label: 'Add Request Validation',
+    prompt:
+      'Add validator derive validation to incoming JSON request structs in src/controllers/*.rs and return clear 422 JSON errors on invalid input.',
+  },
+  {
+    label: 'Parameterize SQL & CORS',
+    prompt:
+      'Replace format!() SQL string interpolation with bound parameterized queries and replace wildcard CORS origins with environment-driven allow-lists.',
+  },
+  {
+    label: 'Add Async Integration Tests',
+    prompt:
+      'Create async Rust integration tests under tests/ covering happy paths, validation failures, and database assertions for the existing controllers.',
+  },
+];
+
 export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
   metadata,
   findings,
@@ -71,6 +94,9 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
 }) => {
   const [instruction, setInstruction] = useState('');
   const [severityFilter, setSeverityFilter] = useState<'ALL' | AuditSeverity>('ALL');
+
+  const isRust = metadata.stack === 'rust-laravel';
+  const activePresets = isRust ? RUST_FEATURE_PRESETS : PHP_FEATURE_PRESETS;
 
   const filteredFindings = findings.filter((f) =>
     severityFilter === 'ALL' ? true : f.severity === severityFilter
@@ -164,14 +190,14 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
                 Add Features or Upgrade Codebase
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
-                Describe new Laravel features, refactors, or security fixes to generate complete
-                files ready for diff review.
+                Describe new {metadata.frameworkLabel} features, refactors, or security fixes to
+                generate complete files ready for diff review.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {FEATURE_PRESETS.map((preset) => (
+            {activePresets.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
@@ -192,7 +218,11 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
               rows={3}
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
-              placeholder="Example: Add a webhook notification service for paid orders, extract OrderStoreRequest, and add pagination to OrderController::index."
+              placeholder={
+                isRust
+                  ? 'Example: Remove .unwrap() panics in src/controllers/orders.rs, parameterize SQL queries, and add validator derive checks.'
+                  : 'Example: Add a webhook notification service for paid orders, extract OrderStoreRequest, and add pagination to OrderController::index.'
+              }
               className="w-full p-3 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
             />
             <div className="flex items-center justify-between gap-4">
@@ -205,7 +235,7 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg whitespace-nowrap shrink-0"
               >
                 <Wrench className="w-4 h-4" aria-hidden="true" />
-                {isUpgrading ? 'Generating Laravel Updates...' : 'Generate Updates'}
+                {isUpgrading ? 'Generating Updates...' : 'Generate Updates'}
               </button>
             </div>
           </form>
@@ -293,7 +323,13 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
               <div className="bg-slate-900 dark:bg-slate-950 border border-slate-800 text-slate-100 rounded-lg p-3 space-y-1">
                 <div className="flex items-center gap-1.5 text-xs text-slate-400">
                   <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Recommended local Artisan / Composer commands</span>
+                  <span>
+                    {isRust
+                      ? 'Recommended local Cargo / Loco commands'
+                      : metadata.stack === 'hybrid'
+                        ? 'Recommended local Artisan, Composer & Cargo commands'
+                        : 'Recommended local Artisan / Composer commands'}
+                  </span>
                 </div>
                 {proposal.artisanCommands.map((cmd, idx) => (
                   <p key={idx} className="font-mono text-xs text-emerald-300">
@@ -309,7 +345,7 @@ export const AuditAndUpgradePanel: React.FC<AuditAndUpgradePanelProps> = ({
           <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Automated Laravel Audit
+                Automated {metadata.frameworkLabel} Audit
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                 {criticalCount} critical · {recommendedCount} recommended · {enhancementCount}{' '}

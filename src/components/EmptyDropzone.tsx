@@ -5,6 +5,7 @@ import { ThemeMode, ThemeToggle } from './ThemeToggle';
 interface EmptyDropzoneProps {
   onUploadZip: (file: File) => void;
   onLoadSample: () => void;
+  onLoadRustSample: () => void;
   isLoading: boolean;
   error: string | null;
   theme: ThemeMode;
@@ -14,6 +15,7 @@ interface EmptyDropzoneProps {
 export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
   onUploadZip,
   onLoadSample,
+  onLoadRustSample,
   isLoading,
   error,
   theme,
@@ -40,12 +42,12 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
               className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
               style={{ textWrap: 'balance' }}
             >
-              Inspect, upgrade, and extend zipped Laravel codebases
+              Inspect, upgrade, and extend Laravel &amp; Rust codebases
             </h1>
             <p className="text-base text-slate-600 dark:text-slate-400 leading-relaxed">
-              Upload a compressed Laravel project archive to map routes, models, controllers, and
-              migrations. Run automated security and upgrade audits, generate new features with diff
-              review, and export the updated project as a clean zip.
+              Upload a compressed PHP Laravel or Laravel-for-Rust archive (Loco.rs, Axum, Actix Web,
+              Rocket, or hybrid) to map routes, controllers, models, and migrations. Run automated
+              audits, generate updates with diff review, and export a clean zip.
             </p>
           </div>
 
@@ -108,12 +110,14 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
               </div>
               <div className="space-y-1">
                 <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
-                  Drop your Laravel .zip archive here
+                  Drop your Laravel or Rust .zip archive here
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Reads PHP, Blade, JSON, SQL, and env files directly. Automatically skips{' '}
-                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">vendor/</span>{' '}
-                  and{' '}
+                  Reads PHP, Rust, TOML, Blade, Tera, JSON, SQL, and env files. Automatically skips{' '}
+                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">vendor/</span>
+                  ,{' '}
+                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">target/</span>
+                  , and{' '}
                   <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
                     node_modules/
                   </span>
@@ -130,7 +134,7 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 <Upload className="w-4 h-4" aria-hidden="true" />
-                {isLoading ? 'Reading archive...' : 'Select Laravel .zip'}
+                {isLoading ? 'Reading archive...' : 'Select Project .zip'}
               </button>
 
               <button
@@ -139,7 +143,16 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
                 onClick={onLoadSample}
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
               >
-                Load Sample Laravel Project
+                Sample PHP Laravel
+              </button>
+
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={onLoadRustSample}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 disabled:opacity-50 rounded-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+              >
+                Sample Rust (Loco.rs)
               </button>
             </div>
           </div>
@@ -152,7 +165,7 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
               <h3 className="font-display text-base font-semibold">01. Archive & Layer Mapping</h3>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Extracts Composer metadata, normalizes nested root folders, and indexes routes,
+              Extracts Composer and Cargo metadata, normalizes root folders, and indexes routes,
               controllers, models, migrations, and tests.
             </p>
           </div>
@@ -163,8 +176,8 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
               <h3 className="font-display text-base font-semibold">02. Security & Upgrade Audit</h3>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Flags mass-assignment gaps, unparameterized queries, missing FormRequests, unbounded
-              queries, and Laravel 11 upgrade targets.
+              Flags mass-assignment gaps, SQL injection, missing FormRequests, Rust unwrap panics,
+              wildcard CORS, and framework upgrade targets.
             </p>
           </div>
 

@@ -12,6 +12,15 @@ export const LAST_UPDATED_LABEL = 'Dec 29, 2026';
 export const RELEASE_NOTES: ReleaseEntry[] = [
   {
     date: 'Dec 29, 2026',
+    title: 'Laravel for Rust Support',
+    items: [
+      'Added full zip parsing for Laravel-style Rust projects (Loco.rs, Axum, Actix Web, Rocket, and hybrid PHP + Rust archives), automatically skipping target/ and reading Cargo.toml metadata.',
+      'Added Rust-specific static security and architecture audits covering .unwrap()/.expect() panics, format!() SQL interpolation, wildcard CORS, validator/tracing setup, and SeaORM migrations.',
+      'Added live syntax coloring for Rust (.rs), TOML (Cargo.toml), and Tera (.tera) files plus a built-in sample Loco.rs project.',
+    ],
+  },
+  {
+    date: 'Dec 29, 2026',
     title: 'Copyright Footer & Updates Log',
     items: [
       'Added a persistent footer displaying the automatic copyright year and last updated date.',

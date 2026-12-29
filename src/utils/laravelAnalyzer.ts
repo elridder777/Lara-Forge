@@ -8,13 +8,9 @@ import {
   ProjectMetadata,
 } from '../types/laravel';
 
-export function analyzeLaravelProject(
-  files: LaravelFile[],
-  metadata: ProjectMetadata
-): AuditFinding[] {
+function analyzePhpLaravel(files: LaravelFile[], metadata: ProjectMetadata): AuditFinding[] {
   const findings: AuditFinding[] = [];
 
-  // 1. Check Laravel framework version & core dependencies in composer.json
   const composerFile = files.find((f) => f.path === 'composer.json');
   if (composerFile) {
     if (/(\^|>=|~)?(8|9|10)\./.test(metadata.laravelVersion)) {
@@ -46,11 +42,11 @@ export function analyzeLaravelProject(
     }
   }
 
-  // 2. Inspect Controllers for inline validation, unpaginated ::all(), missing authorization, and raw SQL
-  const controllers = files.filter((f) => f.layer === LaravelLayer.CONTROLLERS);
+  const controllers = files.filter(
+    (f) => f.layer === LaravelLayer.CONTROLLERS && f.path.toLowerCase().endsWith('.php')
+  );
   for (const controller of controllers) {
-    const hasInlineValidation = /\$request->validate\s*\(/.test(controller.content);
-    if (hasInlineValidation) {
+    if (/\$request->validate\s*\(/.test(controller.content)) {
       findings.push({
         id: `form-request-${controller.path}`,
         title: `Extract inline validation into FormRequest (${controller.path.split('/').pop()})`,
@@ -63,11 +59,10 @@ export function analyzeLaravelProject(
       });
     }
 
-    const hasUnboundedAll = /[A-Z][A-Za-z0-9_]+::all\(\)/.test(controller.content);
-    if (hasUnboundedAll) {
+    if (/[A-Z][A-Za-z0-9_]+::all\(\)/.test(controller.content)) {
       findings.push({
         id: `unbounded-all-${controller.path}`,
-        title: `Replace unbounded Model::all() with eager loading & pagination`,
+        title: 'Replace unbounded Model::all() with eager loading & pagination',
         severity: AuditSeverity.CRITICAL,
         category: AuditCategory.PERFORMANCE,
         filePath: controller.path,
@@ -77,8 +72,7 @@ export function analyzeLaravelProject(
       });
     }
 
-    const hasRawSqlRisk = /DB::(raw|select)\s*\(\s*["'][^"']*\$/.test(controller.content);
-    if (hasRawSqlRisk) {
+    if (/DB::(raw|select)\s*\(\s*["'][^"']*\$/.test(controller.content)) {
       findings.push({
         id: `raw-sql-${controller.path}`,
         title: `Parameterize raw SQL query in ${controller.path.split('/').pop()}`,
@@ -92,8 +86,9 @@ export function analyzeLaravelProject(
     }
   }
 
-  // 3. Inspect Models for $guarded = [] mass assignment risk
-  const models = files.filter((f) => f.layer === LaravelLayer.MODELS);
+  const models = files.filter(
+    (f) => f.layer === LaravelLayer.MODELS && f.path.toLowerCase().endsWith('.php')
+  );
   for (const model of models) {
     if (/\$guarded\s*=\s*\[\s*\]/.test(model.content)) {
       findings.push({
@@ -109,25 +104,21 @@ export function analyzeLaravelProject(
     }
   }
 
-  // 4. Inspect Routes for missing rate limiting or legacy controller strings
   const apiRoutes = files.find((f) => f.path === 'routes/api.php');
-  if (apiRoutes) {
-    if (!/throttle:/i.test(apiRoutes.content)) {
-      findings.push({
-        id: 'api-rate-limiting',
-        title: 'Add API rate limiting middleware (throttle:api)',
-        severity: AuditSeverity.RECOMMENDED,
-        category: AuditCategory.SECURITY,
-        filePath: 'routes/api.php',
-        description:
-          'API endpoints lack explicit throttle middleware, leaving authentication and write endpoints exposed to brute-force or burst traffic.',
-        suggestedPrompt:
-          'Wrap routes in routes/api.php with throttle:api rate limiting, group protected routes under auth:sanctum, and add a /health endpoint.',
-      });
-    }
+  if (apiRoutes && !/throttle:/i.test(apiRoutes.content)) {
+    findings.push({
+      id: 'api-rate-limiting',
+      title: 'Add API rate limiting middleware (throttle:api)',
+      severity: AuditSeverity.RECOMMENDED,
+      category: AuditCategory.SECURITY,
+      filePath: 'routes/api.php',
+      description:
+        'API endpoints lack explicit throttle middleware, leaving authentication and write endpoints exposed to brute-force or burst traffic.',
+      suggestedPrompt:
+        'Wrap routes in routes/api.php with throttle:api rate limiting, group protected routes under auth:sanctum, and add a /health endpoint.',
+    });
   }
 
-  // 5. Inspect Migrations for missing indexes or down() rollbacks
   const migrations = files.filter((f) => f.path.startsWith('database/migrations/'));
   for (const migration of migrations) {
     if (!/function\s+down\s*\(/.test(migration.content)) {
@@ -144,24 +135,12 @@ export function analyzeLaravelProject(
     }
   }
 
-  // 6. Inspect Test Coverage
-  if (controllers.length > 0 && metadata.counts.tests === 0) {
-    findings.push({
-      id: 'missing-feature-tests',
-      title: 'Generate Pest / PHPUnit Feature tests for controllers and routes',
-      severity: AuditSeverity.ENHANCEMENT,
-      category: AuditCategory.TESTING,
-      filePath: 'tests/Feature',
-      description:
-        'Controllers and routes were detected in the archive, but no automated Feature or Unit tests exist under tests/.',
-      suggestedPrompt:
-        'Create comprehensive Laravel Feature tests under tests/Feature/ covering happy paths, validation errors, and authorization checks for the existing controllers.',
-    });
-  }
-
-  // 7. Inspect .env.example safety
   const envExample = files.find((f) => f.path === '.env.example');
-  if (envExample && /APP_ENV=production/.test(envExample.content) && /APP_DEBUG=true/.test(envExample.content)) {
+  if (
+    envExample &&
+    /APP_ENV=production/.test(envExample.content) &&
+    /APP_DEBUG=true/.test(envExample.content)
+  ) {
     findings.push({
       id: 'env-debug-flag',
       title: 'Disable APP_DEBUG=true when APP_ENV=production in .env.example',
@@ -170,7 +149,177 @@ export function analyzeLaravelProject(
       filePath: '.env.example',
       description:
         'Having APP_DEBUG=true paired with APP_ENV=production risks leaking stack traces and environment secrets.',
-      suggestedPrompt: 'Set APP_DEBUG=false in .env.example and add safe queue/cache/session configuration defaults.',
+      suggestedPrompt:
+        'Set APP_DEBUG=false in .env.example and add safe queue/cache/session configuration defaults.',
+    });
+  }
+
+  return findings;
+}
+
+function analyzeRustLaravel(files: LaravelFile[], metadata: ProjectMetadata): AuditFinding[] {
+  const findings: AuditFinding[] = [];
+
+  const cargoFile = files.find((f) => f.path.toLowerCase() === 'cargo.toml');
+  if (cargoFile) {
+    const hasValidator =
+      metadata.packages.includes('validator') || metadata.packages.includes('garde');
+    if (!hasValidator) {
+      findings.push({
+        id: 'rust-missing-validator',
+        title: 'Add typed request validation crate (validator) to Cargo.toml',
+        severity: AuditSeverity.RECOMMENDED,
+        category: AuditCategory.ARCHITECTURE,
+        filePath: cargoFile.path,
+        description:
+          'No validation crate (validator or garde) was detected. Adding #[derive(Validate)] on request DTO structs mirrors Laravel FormRequest validation with compile-time safety.',
+        suggestedPrompt:
+          'Add validator = { version = "0.18", features = ["derive"] } to Cargo.toml and validate incoming JSON payloads in controllers with structured 422 error responses.',
+      });
+    }
+
+    const hasTracing = metadata.packages.includes('tracing');
+    if (!hasTracing) {
+      findings.push({
+        id: 'rust-missing-tracing',
+        title: 'Add structured logging with tracing & tower-http TraceLayer',
+        severity: AuditSeverity.ENHANCEMENT,
+        category: AuditCategory.ARCHITECTURE,
+        filePath: cargoFile.path,
+        description:
+          'Structured tracing makes async controller latency, database queries, and errors easy to diagnose in production.',
+        suggestedPrompt:
+          'Add tracing and tracing-subscriber to Cargo.toml and configure request tracing middleware in the router setup.',
+      });
+    }
+  }
+
+  const rsControllers = files.filter(
+    (f) => f.layer === LaravelLayer.CONTROLLERS && f.path.toLowerCase().endsWith('.rs')
+  );
+  for (const controller of rsControllers) {
+    if (/\.unwrap\(\)|\.expect\(/.test(controller.content)) {
+      findings.push({
+        id: `rust-unwrap-${controller.path}`,
+        title: `Replace .unwrap() / .expect() with typed Result error handling (${controller.path.split('/').pop()})`,
+        severity: AuditSeverity.CRITICAL,
+        category: AuditCategory.SECURITY,
+        filePath: controller.path,
+        description:
+          'Calling .unwrap() or .expect() inside request handlers can panic the async worker task and drop client connections instead of returning a proper HTTP error response.',
+        suggestedPrompt: `Refactor .unwrap() and .expect() calls in ${controller.path} to propagate errors with ? into a proper Result / HTTP error response.`,
+      });
+    }
+
+    if (/(query|execute|from_sql_and_values|Statement::from_string)\s*\([\s\S]{0,200}?format!\s*\(/.test(controller.content)) {
+      findings.push({
+        id: `rust-raw-sql-${controller.path}`,
+        title: `Parameterize SQL query built with format!() in ${controller.path.split('/').pop()}`,
+        severity: AuditSeverity.CRITICAL,
+        category: AuditCategory.SECURITY,
+        filePath: controller.path,
+        description:
+          'Detected format!() string interpolation inside a SQL query. Use bound query parameters (.bind(...) or SeaORM Condition::all()) to prevent SQL injection.',
+        suggestedPrompt: `Replace format!() SQL string interpolation in ${controller.path} with bound parameterized queries or SeaORM typed filters.`,
+      });
+    }
+  }
+
+  const configFiles = files.filter(
+    (f) =>
+      f.path.toLowerCase().endsWith('.yaml') ||
+      f.path.toLowerCase().endsWith('.yml') ||
+      f.path.toLowerCase().endsWith('.rs')
+  );
+  for (const cfg of configFiles) {
+    if (/allow_origin\s*:\s*\[?\s*["']\*["']|CorsLayer::permissive\(\)/.test(cfg.content)) {
+      findings.push({
+        id: `rust-permissive-cors-${cfg.path}`,
+        title: `Restrict wildcard CORS configuration in ${cfg.path.split('/').pop()}`,
+        severity: AuditSeverity.RECOMMENDED,
+        category: AuditCategory.SECURITY,
+        filePath: cfg.path,
+        description:
+          'Wildcard CORS origins or CorsLayer::permissive() allow any external origin to call your API endpoints.',
+        suggestedPrompt: `Replace wildcard CORS configuration in ${cfg.path} with an explicit allow-list driven by environment configuration.`,
+      });
+    }
+  }
+
+  const rsMigrations = files.filter(
+    (f) =>
+      (f.path.startsWith('migration/src/') || f.path.startsWith('migrations/')) &&
+      f.path.toLowerCase().endsWith('.rs') &&
+      !f.path.endsWith('lib.rs') &&
+      !f.path.endsWith('main.rs')
+  );
+  for (const migration of rsMigrations) {
+    if (/async\s+fn\s+up/.test(migration.content) && !/async\s+fn\s+down/.test(migration.content)) {
+      findings.push({
+        id: `rust-migration-down-${migration.path}`,
+        title: `Add async fn down() rollback to ${migration.path.split('/').pop()}`,
+        severity: AuditSeverity.ENHANCEMENT,
+        category: AuditCategory.ARCHITECTURE,
+        filePath: migration.path,
+        description:
+          'Migration implements up() without a matching down() rollback handler, preventing safe schema reverts.',
+        suggestedPrompt: `Implement async fn down() in ${migration.path} to cleanly drop or revert the schema changes from up().`,
+      });
+    }
+  }
+
+  const rsModels = files.filter(
+    (f) => f.layer === LaravelLayer.MODELS && f.path.toLowerCase().endsWith('.rs')
+  );
+  for (const model of rsModels) {
+    if (/find\(\)\.all\(/.test(model.content)) {
+      findings.push({
+        id: `rust-unbounded-all-${model.path}`,
+        title: `Add pagination to unbounded .find().all() in ${model.path.split('/').pop()}`,
+        severity: AuditSeverity.RECOMMENDED,
+        category: AuditCategory.PERFORMANCE,
+        filePath: model.path,
+        description:
+          'Loading every row with .find().all() can exhaust memory as tables grow. Prefer .paginate(db, page_size) for list endpoints.',
+        suggestedPrompt: `Replace unbounded .find().all() calls in ${model.path} with paginated queries using SeaORM .paginate() or LIMIT/OFFSET parameters.`,
+      });
+    }
+  }
+
+  return findings;
+}
+
+export function analyzeLaravelProject(
+  files: LaravelFile[],
+  metadata: ProjectMetadata
+): AuditFinding[] {
+  const findings: AuditFinding[] = [];
+
+  if (metadata.stack === 'php-laravel' || metadata.stack === 'hybrid') {
+    findings.push(...analyzePhpLaravel(files, metadata));
+  }
+
+  if (metadata.stack === 'rust-laravel' || metadata.stack === 'hybrid') {
+    findings.push(...analyzeRustLaravel(files, metadata));
+  }
+
+  const hasControllers = files.some((f) => f.layer === LaravelLayer.CONTROLLERS);
+  if (hasControllers && metadata.counts.tests === 0) {
+    findings.push({
+      id: 'missing-feature-tests',
+      title:
+        metadata.stack === 'rust-laravel'
+          ? 'Add integration tests under tests/ for controllers and routes'
+          : 'Generate Pest / PHPUnit Feature tests for controllers and routes',
+      severity: AuditSeverity.ENHANCEMENT,
+      category: AuditCategory.TESTING,
+      filePath: metadata.stack === 'rust-laravel' ? 'tests/requests' : 'tests/Feature',
+      description:
+        'Controllers and routes were detected in the archive, but no automated tests exist under tests/.',
+      suggestedPrompt:
+        metadata.stack === 'rust-laravel'
+          ? 'Create async Rust integration tests under tests/ covering happy paths, validation errors, and error responses for the existing controllers.'
+          : 'Create comprehensive Laravel Feature tests under tests/Feature/ covering happy paths, validation errors, and authorization checks for the existing controllers.',
     });
   }
 

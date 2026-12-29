@@ -22,8 +22,10 @@ export enum LaravelLayer {
   VIEWS = 'Views',
   TESTS = 'Tests',
   CONFIG = 'Config',
-  ROOT = 'Root & Composer',
+  ROOT = 'Root & Manifest',
 }
+
+export type ProjectStack = 'php-laravel' | 'rust-laravel' | 'hybrid';
 
 export interface LaravelFile {
   path: string;
@@ -36,6 +38,9 @@ export interface LaravelFile {
 
 export interface ProjectMetadata {
   projectName: string;
+  stack: ProjectStack;
+  frameworkLabel: string;
+  runtimeLabel: string;
   laravelVersion: string;
   phpVersion: string;
   packages: string[];
