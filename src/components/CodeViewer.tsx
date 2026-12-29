@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Edit3, GitCompare, RotateCcw, Save, Send } from 'lucide-react';
+import { Code2, Download, Edit3, FileArchive, GitCompare, RotateCcw, Save, Send } from 'lucide-react';
 import { LaravelFile } from '../types/laravel';
 import { computeLineDiff } from '../utils/laravelAnalyzer';
 import { TokenKind, tokenizeCodeLines } from '../utils/syntaxHighlight';
+import { formatFileSize } from '../utils/agentState';
+import { uint8ArrayToBase64 } from '../utils/laravelParser';
 
 interface CodeViewerProps {
   file: LaravelFile | null;
@@ -62,6 +64,84 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
           <p className="text-sm text-slate-600 dark:text-slate-400">
             Choose any route, controller, model, migration, or config file from the sidebar tree.
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (file.isBinary) {
+    const isImage = Boolean(file.mimeType?.startsWith('image/'));
+    const dataUrl =
+      isImage && file.binaryData && file.size < 8 * 1024 * 1024
+        ? `data:${file.mimeType};base64,${uint8ArrayToBase64(file.binaryData)}`
+        : null;
+
+    const handleDownloadBinary = () => {
+      if (!file.binaryData) return;
+      const copy = new Uint8Array(file.binaryData.byteLength);
+      copy.set(file.binaryData);
+      const blob = new Blob([copy], {
+        type: file.mimeType ?? 'application/octet-stream',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.path.split('/').pop() ?? 'file.bin';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    };
+
+    return (
+      <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-950">
+        <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-900">
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {file.path}
+            </p>
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span>{file.layer}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">{file.mimeType ?? 'application/octet-stream'}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{formatFileSize(file.size)}</span>
+            </div>
+          </div>
+          {file.binaryData && (
+            <button
+              type="button"
+              onClick={handleDownloadBinary}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-md whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download File
+            </button>
+          )}
+        </div>
+        <div className="flex-1 overflow-auto p-8 flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+          <div className="max-w-lg w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center space-y-4">
+            {dataUrl ? (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 p-4 flex items-center justify-center">
+                <img
+                  src={dataUrl}
+                  alt={file.path}
+                  className="max-h-72 max-w-full object-contain rounded"
+                />
+              </div>
+            ) : (
+              <FileArchive className="w-10 h-10 text-slate-400 dark:text-slate-500 mx-auto" aria-hidden="true" />
+            )}
+            <div className="space-y-1">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Binary file preserved in archive
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                This file ({formatFileSize(file.size)}) is kept byte-for-byte and will be included
+                when you export the updated zip archive.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     );

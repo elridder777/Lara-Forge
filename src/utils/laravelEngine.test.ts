@@ -13,6 +13,15 @@ import { analyzeLaravelProject, computeLineDiff } from './laravelAnalyzer';
 import { createSampleLaravelZipBytes } from './sampleLaravelProject';
 import { createSampleRustZipBytes } from './sampleRustProject';
 import { tokenizeCodeLine } from './syntaxHighlight';
+import JSZip from 'jszip';
+import {
+  applyAgentFileDelete,
+  applyAgentFileWrite,
+  formatFileSize,
+  parseSseChunk,
+  revertAgentTurn,
+  sanitizeAgentPath,
+} from './agentState';
 import { AuditSeverity, LaravelLayer } from '../types/laravel';
 
 test('detectCommonRootPrefix strips outer archive wrapper folder without stripping Laravel root folders', () => {
@@ -31,17 +40,20 @@ test('detectCommonRootPrefix strips outer archive wrapper folder without strippi
   assert.equal(direct, '');
 });
 
-test('shouldSkipZipEntry filters vendor/node_modules/binaries and preserves Laravel source files', () => {
-  assert.equal(shouldSkipZipEntry('vendor/laravel/framework/src/File.php'), true);
-  assert.equal(shouldSkipZipEntry('node_modules/vite/index.js'), true);
-  assert.equal(shouldSkipZipEntry('.git/HEAD'), true);
-  assert.equal(shouldSkipZipEntry('public/logo.png'), true);
-
-  assert.equal(shouldSkipZipEntry('composer.json'), false);
-  assert.equal(shouldSkipZipEntry('.env.example'), false);
+test('shouldSkipZipEntry preserves every file including vendor, target, lockfiles, and binaries', () => {
+  assert.equal(shouldSkipZipEntry('vendor/laravel/framework/src/File.php'), false);
+  assert.equal(shouldSkipZipEntry('node_modules/vite/index.js'), false);
+  assert.equal(shouldSkipZipEntry('target/debug/acme'), false);
+  assert.equal(shouldSkipZipEntry('.git/HEAD'), false);
+  assert.equal(shouldSkipZipEntry('Cargo.lock'), false);
+  assert.equal(shouldSkipZipEntry('composer.lock'), false);
+  assert.equal(shouldSkipZipEntry('public/logo.png'), false);
+  assert.equal(shouldSkipZipEntry('config/custom.xyz'), false);
   assert.equal(shouldSkipZipEntry('routes/api.php'), false);
-  assert.equal(shouldSkipZipEntry('app/Http/Controllers/OrderController.php'), false);
-  assert.equal(shouldSkipZipEntry('resources/views/welcome.blade.php'), false);
+
+  // Only empty paths or directory placeholders are skipped
+  assert.equal(shouldSkipZipEntry(''), true);
+  assert.equal(shouldSkipZipEntry('vendor/'), true);
 });
 
 test('classifyLaravelLayer maps files into accurate Laravel architectural layers', () => {
@@ -51,6 +63,49 @@ test('classifyLaravelLayer maps files into accurate Laravel architectural layers
   assert.equal(classifyLaravelLayer('app/Http/Requests/StoreOrderRequest.php'), LaravelLayer.REQUESTS_MIDDLEWARE);
   assert.equal(classifyLaravelLayer('database/migrations/2025_01_01_create_orders.php'), LaravelLayer.MIGRATIONS);
   assert.equal(classifyLaravelLayer('tests/Feature/OrderTest.php'), LaravelLayer.TESTS);
+  assert.equal(classifyLaravelLayer('vendor/laravel/framework/src/File.php'), LaravelLayer.DEPENDENCIES);
+  assert.equal(classifyLaravelLayer('Cargo.lock'), LaravelLayer.DEPENDENCIES);
+  assert.equal(classifyLaravelLayer('public/logo.png', true), LaravelLayer.ASSETS_BINARY);
+});
+
+test('parseLaravelZipBuffer preserves every single file including binaries and dependencies without skipping', async () => {
+  const zip = new JSZip();
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+  zip.file('composer.json', JSON.stringify({ name: 'acme/full-archive', require: { 'laravel/framework': '^11.0', php: '^8.2' } }));
+  zip.file('vendor/pkg/helper.php', '<?php $x = Model::all();');
+  zip.file('node_modules/foo/index.js', 'module.exports = {};');
+  zip.file('target/debug/bin', pngBytes);
+  zip.file('composer.lock', '{"_readme": []}');
+  zip.file('public/logo.png', pngBytes);
+  zip.file('data/notes.customext', 'hello world');
+  zip.file('.env.local', 'APP_ENV=local');
+
+  const rawZip = await zip.generateAsync({ type: 'uint8array' });
+  const parsed = await parseLaravelZipBuffer(rawZip);
+
+  assert.equal(parsed.metadata.skippedEntries, 0);
+  assert.equal(parsed.files.length, 8);
+  assert.equal(parsed.metadata.binaryFiles, 2);
+  assert.equal(parsed.metadata.dependencyFiles, 4);
+
+  const logo = parsed.files.find((f) => f.path === 'public/logo.png');
+  assert.ok(logo?.isBinary);
+  assert.equal(logo?.mimeType, 'image/png');
+  assert.deepEqual(logo?.binaryData, pngBytes);
+
+  const custom = parsed.files.find((f) => f.path === 'data/notes.customext');
+  assert.equal(custom?.content, 'hello world');
+
+  // Static audit should ignore vendored helper.php
+  const findings = analyzeLaravelProject(parsed.files, parsed.metadata);
+  assert.equal(findings.some((f) => f.filePath.startsWith('vendor/')), false);
+
+  // Roundtrip export keeps every single file including exact binary bytes
+  const exported = await exportLaravelZipBlob(parsed.files);
+  const reparsed = await parseLaravelZipBuffer(await exported.arrayBuffer());
+  assert.equal(reparsed.files.length, 8);
+  assert.equal(reparsed.metadata.skippedEntries, 0);
+  assert.deepEqual(reparsed.files.find((f) => f.path === 'public/logo.png')?.binaryData, pngBytes);
 });
 
 test('sample Laravel zip parses cleanly, detects security/architecture findings, and roundtrips export', async () => {
@@ -61,6 +116,7 @@ test('sample Laravel zip parses cleanly, detects security/architecture findings,
   assert.equal(parsed.metadata.laravelVersion, '^10.10');
   assert.equal(parsed.metadata.counts.controllers, 2);
   assert.equal(parsed.metadata.counts.models, 3);
+  assert.equal(parsed.metadata.skippedEntries, 0);
 
   const findings = analyzeLaravelProject(parsed.files, parsed.metadata);
   assert.ok(findings.some((f) => f.severity === AuditSeverity.CRITICAL && f.id.includes('mass-assignment')));
@@ -124,8 +180,8 @@ test('tokenizeCodeLine classifies PHP keywords, variables, types, strings, and c
 });
 
 test('supports Laravel-for-Rust (Loco.rs / Axum / SeaORM) zip parsing, Cargo.toml, audits, and export roundtrip', async () => {
-  assert.equal(shouldSkipZipEntry('target/debug/acme'), true);
-  assert.equal(shouldSkipZipEntry('Cargo.lock'), true);
+  assert.equal(shouldSkipZipEntry('target/debug/acme'), false);
+  assert.equal(shouldSkipZipEntry('Cargo.lock'), false);
   assert.equal(shouldSkipZipEntry('Cargo.toml'), false);
   assert.equal(shouldSkipZipEntry('src/controllers/orders.rs'), false);
   assert.equal(shouldSkipZipEntry('assets/views/welcome.tera'), false);
@@ -160,6 +216,7 @@ sea-orm = { version = "1.1", features = ["sqlx-postgres"] }
   assert.equal(parsed.metadata.counts.controllers, 2);
   assert.equal(parsed.metadata.counts.models, 2);
   assert.equal(parsed.metadata.counts.migrations, 1);
+  assert.equal(parsed.metadata.skippedEntries, 0);
 
   const findings = analyzeLaravelProject(parsed.files, parsed.metadata);
   assert.ok(findings.some((f) => f.severity === AuditSeverity.CRITICAL && f.id.includes('rust-unwrap')));
@@ -202,4 +259,50 @@ test('tokenizeCodeLine highlights Rust and TOML tokens', () => {
   assert.ok(tomlDep.some((t) => t.kind === 'string' && t.text === '"0.13"'));
 });
 
+test('agentState helpers handle path sanitization, file writes, deletes, turn reverts, size formatting, and SSE parsing', () => {
+  assert.equal(sanitizeAgentPath('/app/Models/User.php'), 'app/Models/User.php');
+  assert.equal(sanitizeAgentPath('../etc/passwd'), null);
+  assert.equal(sanitizeAgentPath('src/'), null);
+  assert.equal(formatFileSize(512), '512 B');
+  assert.equal(formatFileSize(2048), '2.0 KB');
+  assert.equal(formatFileSize(2 * 1024 * 1024), '2.00 MB');
 
+  const initial = [
+    {
+      path: 'routes/api.php',
+      content: '<?php\n',
+      originalContent: '<?php\n',
+      layer: LaravelLayer.ROUTES,
+      status: 'unchanged' as const,
+      size: 6,
+    },
+  ];
+
+  const writeRes = applyAgentFileWrite(initial, 'app/Services/Pay.php', '<?php class Pay {}');
+  assert.equal(writeRes.action, 'create');
+  assert.equal(writeRes.files.length, 2);
+
+  const modRes = applyAgentFileWrite(writeRes.files, 'routes/api.php', '<?php // updated\n');
+  assert.equal(modRes.action, 'update');
+  assert.equal(modRes.files.find((f) => f.path === 'routes/api.php')?.status, 'modified');
+
+  const delRes = applyAgentFileDelete(modRes.files, 'routes/api.php');
+  assert.equal(delRes.files.length, 1);
+  assert.equal(delRes.previous?.path, 'routes/api.php');
+
+  const reverted = revertAgentTurn(delRes.files, {
+    'app/Services/Pay.php': null,
+    'routes/api.php': modRes.previous,
+  });
+  assert.equal(reverted.length, 1);
+  assert.equal(reverted[0].path, 'routes/api.php');
+  assert.equal(reverted[0].status, 'unchanged');
+
+  const parsed = parseSseChunk(
+    'event: tool_call\ndata: {"name":"read_file"}\n\nevent: done\ndata: {"ok":true}\n\nevent: partial\ndata: {"x":'
+  );
+  assert.equal(parsed.events.length, 2);
+  assert.equal(parsed.events[0].event, 'tool_call');
+  assert.equal(parsed.events[0].data, '{"name":"read_file"}');
+  assert.equal(parsed.remainder, 'event: partial\ndata: {"x":');
+});

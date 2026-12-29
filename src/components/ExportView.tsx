@@ -31,7 +31,8 @@ export const ExportView: React.FC<ExportViewProps> = ({
               Export Updated Laravel Archive
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Package all {files.length} source files from{' '}
+              Package all {files.length} files (including dependencies, dotfiles, and binary assets)
+              from{' '}
               <span className="font-mono text-slate-800 dark:text-slate-200">
                 {metadata.projectName}
               </span>{' '}

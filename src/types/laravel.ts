@@ -23,6 +23,8 @@ export enum LaravelLayer {
   TESTS = 'Tests',
   CONFIG = 'Config',
   ROOT = 'Root & Manifest',
+  ASSETS_BINARY = 'Assets & Binary',
+  DEPENDENCIES = 'Dependencies & Cache',
 }
 
 export type ProjectStack = 'php-laravel' | 'rust-laravel' | 'hybrid';
@@ -34,6 +36,10 @@ export interface LaravelFile {
   layer: LaravelLayer;
   status: 'unchanged' | 'modified' | 'added';
   size: number;
+  isBinary?: boolean;
+  mimeType?: string;
+  binaryData?: Uint8Array;
+  originalBinaryData?: Uint8Array;
 }
 
 export interface ProjectMetadata {
@@ -46,6 +52,8 @@ export interface ProjectMetadata {
   packages: string[];
   totalFiles: number;
   skippedEntries: number;
+  binaryFiles: number;
+  dependencyFiles: number;
   counts: {
     routes: number;
     controllers: number;
@@ -90,4 +98,35 @@ export interface DiffLine {
 export interface ParsedLaravelArchive {
   files: LaravelFile[];
   metadata: ProjectMetadata;
+}
+
+export type AgentApplyMode = 'auto' | 'stage';
+
+export interface AgentToolStep {
+  id: string;
+  kind: 'thought' | 'tool_call' | 'tool_result';
+  name?: string;
+  label: string;
+  detail?: string;
+  status?: 'running' | 'done';
+}
+
+export interface AgentFileEvent {
+  path: string;
+  action: 'create' | 'update' | 'delete';
+  summary: string;
+  content?: string;
+}
+
+export interface AgentMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  steps?: AgentToolStep[];
+  changes?: AgentFileEvent[];
+  commands?: string[];
+  error?: string;
+  isStreaming?: boolean;
+  reverted?: boolean;
+  revertSnapshots?: Record<string, LaravelFile | null>;
 }

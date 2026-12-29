@@ -7,12 +7,12 @@ import {
   ProjectStack,
 } from '../types/laravel';
 
-const IGNORED_DIRECTORIES = [
+const DEPENDENCY_AND_CACHE_DIRS = [
   'vendor/',
   'node_modules/',
   'target/',
   '.git/',
-  '__MACOSX/',
+  '__macosx/',
   'storage/framework/',
   'storage/logs/',
   'bootstrap/cache/',
@@ -20,59 +20,78 @@ const IGNORED_DIRECTORIES = [
   '.vscode/',
 ];
 
-const TEXT_EXTENSIONS = new Set([
-  'php',
-  'rs',
-  'toml',
-  'json',
-  'js',
-  'ts',
-  'jsx',
-  'tsx',
-  'vue',
-  'css',
-  'scss',
-  'html',
-  'tera',
-  'askama',
-  'hbs',
-  'xml',
-  'yml',
-  'yaml',
-  'md',
-  'txt',
-  'sql',
-  'env',
-  'example',
-  'htaccess',
-  'sh',
-  'lock',
-  'stub',
-  'neon',
-  'dist',
+const KNOWN_BINARY_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'ico',
+  'bmp',
+  'tiff',
+  'tif',
+  'avif',
+  'woff',
+  'woff2',
+  'ttf',
+  'otf',
+  'eot',
+  'pdf',
+  'zip',
+  'gz',
+  'tar',
+  'rar',
+  '7z',
+  'mp3',
+  'mp4',
+  'wav',
+  'ogg',
+  'webm',
+  'mov',
+  'wasm',
+  'exe',
+  'dll',
+  'so',
+  'dylib',
+  'o',
+  'a',
+  'rlib',
+  'rmeta',
+  'sqlite',
+  'sqlite3',
+  'db',
+  'phar',
+  'class',
+  'jar',
 ]);
 
-const TEXT_FILENAMES = new Set([
-  'artisan',
-  'dockerfile',
-  'makefile',
-  '.env',
-  '.env.example',
-  '.env.testing',
-  '.gitignore',
-  '.gitattributes',
-  '.editorconfig',
-  '.htaccess',
-  'phpunit.xml',
-  'composer.json',
-  'cargo.toml',
-  'rust-toolchain.toml',
-  'rustfmt.toml',
-  'clippy.toml',
-  'package.json',
-  'vite.config.js',
-  'vite.config.ts',
-]);
+const MIME_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  ico: 'image/x-icon',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  gz: 'application/gzip',
+  wasm: 'application/wasm',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  json: 'application/json',
+  sqlite: 'application/vnd.sqlite3',
+  sqlite3: 'application/vnd.sqlite3',
+  db: 'application/octet-stream',
+};
 
 const RUST_FRAMEWORKS = [
   { crate: 'loco-rs', label: 'Loco.rs' },
@@ -89,7 +108,7 @@ const RUST_FRAMEWORKS = [
 export function detectCommonRootPrefix(paths: string[]): string {
   const cleanPaths = paths
     .map((p) => p.replace(/^\/+/, ''))
-    .filter((p) => p.length > 0 && !p.startsWith('__MACOSX/'));
+    .filter((p) => p.length > 0 && !p.toLowerCase().startsWith('__macosx/'));
 
   if (cleanPaths.length === 0) {
     return '';
@@ -111,8 +130,6 @@ export function detectCommonRootPrefix(paths: string[]): string {
     return '';
   }
 
-  // Only strip if the prefix wraps a project root indicator
-  // rather than being an actual top-level Laravel or Rust directory.
   const knownProjectDirs = new Set([
     'app/',
     'src/',
@@ -128,9 +145,10 @@ export function detectCommonRootPrefix(paths: string[]): string {
     'tests/',
     'vendor/',
     'target/',
+    'node_modules/',
   ]);
 
-  if (knownProjectDirs.has(candidate)) {
+  if (knownProjectDirs.has(candidate.toLowerCase())) {
     return '';
   }
 
@@ -145,46 +163,70 @@ export function normalizeZipPath(rawPath: string, commonRootPrefix: string): str
   return normalized;
 }
 
+/**
+ * Only skip directory placeholder entries themselves. No file in the archive is ever skipped.
+ */
 export function shouldSkipZipEntry(path: string): boolean {
-  if (!path || path.endsWith('/')) {
-    return true;
-  }
-
-  const lower = path.toLowerCase();
-  const baseName = lower.split('/').pop() ?? '';
-
-  if (baseName === '.ds_store' || baseName === 'thumbs.db') {
-    return true;
-  }
-
-  if (IGNORED_DIRECTORIES.some((dir) => lower.startsWith(dir.toLowerCase()))) {
-    return true;
-  }
-
-  // Skip oversized lockfiles from editor clutter while preserving manifests
-  if (
-    baseName === 'composer.lock' ||
-    baseName === 'package-lock.json' ||
-    baseName === 'cargo.lock'
-  ) {
-    return true;
-  }
-
-  if (TEXT_FILENAMES.has(baseName) || baseName.startsWith('.env')) {
-    return false;
-  }
-
-  const dotIdx = baseName.lastIndexOf('.');
-  if (dotIdx === -1) {
-    return true;
-  }
-
-  const ext = baseName.slice(dotIdx + 1);
-  return !TEXT_EXTENSIONS.has(ext);
+  return !path || path.endsWith('/');
 }
 
-export function classifyLaravelLayer(path: string): LaravelLayer {
+export function getFileExtension(path: string): string {
+  const baseName = path.split('/').pop() ?? path;
+  const dotIdx = baseName.lastIndexOf('.');
+  if (dotIdx <= 0) return '';
+  return baseName.slice(dotIdx + 1).toLowerCase();
+}
+
+export function inferMimeType(path: string, isBinary: boolean): string {
+  const ext = getFileExtension(path);
+  if (ext && MIME_TYPES[ext]) {
+    return MIME_TYPES[ext];
+  }
+  return isBinary ? 'application/octet-stream' : 'text/plain; charset=utf-8';
+}
+
+export function isDependencyOrCachePath(path: string): boolean {
   const lower = path.toLowerCase();
+  const baseName = lower.split('/').pop() ?? '';
+  if (DEPENDENCY_AND_CACHE_DIRS.some((dir) => lower.startsWith(dir))) {
+    return true;
+  }
+  return (
+    baseName === 'composer.lock' ||
+    baseName === 'package-lock.json' ||
+    baseName === 'yarn.lock' ||
+    baseName === 'pnpm-lock.yaml' ||
+    baseName === 'cargo.lock'
+  );
+}
+
+export function isLikelyBinaryBytes(path: string, bytes: Uint8Array): boolean {
+  const ext = getFileExtension(path);
+  if (ext && KNOWN_BINARY_EXTENSIONS.has(ext)) {
+    return true;
+  }
+  // Sample first 8KB for null bytes to catch unlabeled binary files
+  const sampleLen = Math.min(bytes.byteLength, 8192);
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function classifyLaravelLayer(path: string, isBinary = false): LaravelLayer {
+  const lower = path.toLowerCase();
+
+  // Group dependency/cache/build artifacts cleanly without hiding or skipping them
+  if (isDependencyOrCachePath(lower)) {
+    return LaravelLayer.DEPENDENCIES;
+  }
+
+  // Binary assets (images, fonts, sqlite, archives, etc.)
+  if (isBinary) {
+    return LaravelLayer.ASSETS_BINARY;
+  }
 
   // Routes (PHP Laravel + Rust Loco/Axum/Actix)
   if (
@@ -350,10 +392,13 @@ export function parseCargoToml(tomlContent: string): ParsedCargoManifest {
 }
 
 function detectStack(files: LaravelFile[]): ProjectStack {
-  const hasComposer = files.some((f) => f.path.toLowerCase() === 'composer.json');
-  const hasCargo = files.some((f) => f.path.toLowerCase() === 'cargo.toml');
-  const hasPhp = files.some((f) => f.path.toLowerCase().endsWith('.php'));
-  const hasRs = files.some((f) => f.path.toLowerCase().endsWith('.rs'));
+  const projectFiles = files.filter((f) => f.layer !== LaravelLayer.DEPENDENCIES);
+  const pool = projectFiles.length > 0 ? projectFiles : files;
+
+  const hasComposer = pool.some((f) => f.path.toLowerCase() === 'composer.json');
+  const hasCargo = pool.some((f) => f.path.toLowerCase() === 'cargo.toml');
+  const hasPhp = pool.some((f) => f.path.toLowerCase().endsWith('.php'));
+  const hasRs = pool.some((f) => f.path.toLowerCase().endsWith('.rs'));
 
   const isPhp = hasComposer || hasPhp;
   const isRust = hasCargo || hasRs;
@@ -363,7 +408,7 @@ function detectStack(files: LaravelFile[]): ProjectStack {
   return 'php-laravel';
 }
 
-export function extractProjectMetadata(files: LaravelFile[], skippedEntries: number): ProjectMetadata {
+export function extractProjectMetadata(files: LaravelFile[], skippedEntries = 0): ProjectMetadata {
   const stack = detectStack(files);
 
   let projectName = stack === 'rust-laravel' ? 'rust-laravel-project' : 'laravel-project';
@@ -373,7 +418,9 @@ export function extractProjectMetadata(files: LaravelFile[], skippedEntries: num
   let runtimeLabel = 'PHP';
   const packageSet = new Set<string>();
 
-  const composerFile = files.find((f) => f.path.toLowerCase() === 'composer.json');
+  const composerFile = files.find(
+    (f) => f.path.toLowerCase() === 'composer.json' && !f.isBinary
+  );
   if (composerFile) {
     try {
       const parsed = JSON.parse(composerFile.content) as {
@@ -401,7 +448,7 @@ export function extractProjectMetadata(files: LaravelFile[], skippedEntries: num
     }
   }
 
-  const cargoFile = files.find((f) => f.path.toLowerCase() === 'cargo.toml');
+  const cargoFile = files.find((f) => f.path.toLowerCase() === 'cargo.toml' && !f.isBinary);
   if (cargoFile) {
     const cargo = parseCargoToml(cargoFile.content);
     const allDeps = { ...cargo.dependencies, ...cargo.devDependencies };
@@ -450,15 +497,18 @@ export function extractProjectMetadata(files: LaravelFile[], skippedEntries: num
     packages: Array.from(packageSet),
     totalFiles: files.length,
     skippedEntries,
+    binaryFiles: files.filter((f) => f.isBinary).length,
+    dependencyFiles: files.filter((f) => f.layer === LaravelLayer.DEPENDENCIES).length,
     counts: {
       routes: files.filter((f) => f.layer === LaravelLayer.ROUTES).length,
       controllers: files.filter((f) => f.layer === LaravelLayer.CONTROLLERS).length,
       models: files.filter((f) => f.layer === LaravelLayer.MODELS).length,
       migrations: files.filter(
         (f) =>
-          f.path.startsWith('database/migrations/') ||
-          f.path.startsWith('migration/src/') ||
-          f.path.startsWith('migrations/')
+          f.layer === LaravelLayer.MIGRATIONS &&
+          (f.path.startsWith('database/migrations/') ||
+            f.path.startsWith('migration/src/') ||
+            f.path.startsWith('migrations/'))
       ).length,
       tests: files.filter((f) => f.layer === LaravelLayer.TESTS).length,
       views: files.filter((f) => f.layer === LaravelLayer.VIEWS).length,
@@ -474,38 +524,50 @@ export async function parseLaravelZipBuffer(
   const commonPrefix = detectCommonRootPrefix(rawPaths);
 
   const files: LaravelFile[] = [];
-  let skippedEntries = 0;
+  const decoder = new TextDecoder('utf-8', { fatal: false });
 
   for (const rawPath of rawPaths) {
     const entry = zip.files[rawPath];
     const cleanPath = normalizeZipPath(rawPath, commonPrefix);
 
     if (shouldSkipZipEntry(cleanPath)) {
-      if (!entry.dir && cleanPath.length > 0 && !cleanPath.startsWith('__MACOSX/')) {
-        skippedEntries += 1;
-      }
       continue;
     }
 
-    const content = await entry.async('string');
-    // Guard against mislabeled binary files containing null bytes
-    if (content.includes('\u0000')) {
-      skippedEntries += 1;
-      continue;
-    }
+    const bytes = await entry.async('uint8array');
+    const binary = isLikelyBinaryBytes(cleanPath, bytes);
+    const mimeType = inferMimeType(cleanPath, binary);
 
-    files.push({
-      path: cleanPath,
-      content,
-      originalContent: content,
-      layer: classifyLaravelLayer(cleanPath),
-      status: 'unchanged',
-      size: content.length,
-    });
+    if (binary) {
+      files.push({
+        path: cleanPath,
+        content: '',
+        originalContent: '',
+        layer: classifyLaravelLayer(cleanPath, true),
+        status: 'unchanged',
+        size: bytes.byteLength,
+        isBinary: true,
+        mimeType,
+        binaryData: bytes,
+        originalBinaryData: bytes,
+      });
+    } else {
+      const content = decoder.decode(bytes);
+      files.push({
+        path: cleanPath,
+        content,
+        originalContent: content,
+        layer: classifyLaravelLayer(cleanPath, false),
+        status: 'unchanged',
+        size: bytes.byteLength,
+        isBinary: false,
+        mimeType,
+      });
+    }
   }
 
   files.sort((a, b) => a.path.localeCompare(b.path));
-  const metadata = extractProjectMetadata(files, skippedEntries);
+  const metadata = extractProjectMetadata(files, 0);
 
   return { files, metadata };
 }
@@ -513,11 +575,25 @@ export async function parseLaravelZipBuffer(
 export async function exportLaravelZipBlob(files: LaravelFile[]): Promise<Blob> {
   const zip = new JSZip();
   for (const file of files) {
-    zip.file(file.path, file.content);
+    if (file.isBinary && file.binaryData) {
+      zip.file(file.path, file.binaryData);
+    } else {
+      zip.file(file.path, file.content);
+    }
   }
   return zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 },
   });
+}
+
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
 }

@@ -113,15 +113,9 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
                   Drop your Laravel or Rust .zip archive here
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Reads PHP, Rust, TOML, Blade, Tera, JSON, SQL, and env files. Automatically skips{' '}
-                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">vendor/</span>
-                  ,{' '}
-                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">target/</span>
-                  , and{' '}
-                  <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
-                    node_modules/
-                  </span>
-                  .
+                  Preserves <span className="font-semibold text-slate-800 dark:text-slate-200">every file</span>{' '}
+                  in the archive—source code, dotfiles, lockfiles, dependencies, and binary assets—with
+                  zero files skipped.
                 </p>
               </div>
             </div>
@@ -184,11 +178,11 @@ export const EmptyDropzone: React.FC<EmptyDropzoneProps> = ({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-2">
             <div className="flex items-center gap-2 text-slate-900 dark:text-slate-100">
               <GitCompare className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
-              <h3 className="font-display text-base font-semibold">03. Diff Review & Export</h3>
+              <h3 className="font-display text-base font-semibold">03. Side-by-Side AI Builder</h3>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Inspect line-by-line additions and edits before applying changes, edit files inline,
-              and download a ready-to-run updated zip.
+              Build alongside an AI agent that searches, reads, and edits files live with one-click
+              turn revert, diff review, and complete zip export.
             </p>
           </div>
         </section>

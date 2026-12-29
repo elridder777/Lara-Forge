@@ -12,6 +12,15 @@ export const LAST_UPDATED_LABEL = 'Dec 29, 2026';
 export const RELEASE_NOTES: ReleaseEntry[] = [
   {
     date: 'Dec 29, 2026',
+    title: 'Zero-Skip Import & Side-by-Side AI Builder',
+    items: [
+      'Preserves every file inside uploaded .zip archives (including vendor/, node_modules/, target/, lockfiles, dotfiles, custom extensions, and binary assets) with image/binary previews and lossless roundtrip export.',
+      'Added a docked AI Builder agent that works alongside your open project—searching, reading, creating, updating, and deleting files live with Auto-apply/Stage modes and one-click turn revert.',
+      'Static security audits automatically skip third-party/build folders so preserved dependencies never create false-positive noise.',
+    ],
+  },
+  {
+    date: 'Dec 29, 2026',
     title: 'Laravel for Rust Support',
     items: [
       'Added full zip parsing for Laravel-style Rust projects (Loco.rs, Axum, Actix Web, Rocket, and hybrid PHP + Rust archives), automatically skipping target/ and reading Cargo.toml metadata.',

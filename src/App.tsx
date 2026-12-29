@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Download } from 'lucide-react';
 import {
+  AgentApplyMode,
+  AgentFileEvent,
+  AgentMessage,
+  AgentToolStep,
   AuditCategory,
   AuditFinding,
   AuditSeverity,
   LaravelFile,
+  LaravelLayer,
   ProjectMetadata,
   UpgradeProposal,
 } from './types/laravel';
@@ -15,6 +20,12 @@ import {
   parseLaravelZipBuffer,
 } from './utils/laravelParser';
 import { analyzeLaravelProject } from './utils/laravelAnalyzer';
+import {
+  applyAgentFileDelete,
+  applyAgentFileWrite,
+  parseSseChunk,
+  revertAgentTurn,
+} from './utils/agentState';
 import { createSampleLaravelZipBytes } from './utils/sampleLaravelProject';
 import { createSampleRustZipBytes } from './utils/sampleRustProject';
 import { TopBar, WorkspaceTab } from './components/TopBar';
@@ -24,6 +35,7 @@ import { CodeViewer } from './components/CodeViewer';
 import { AuditAndUpgradePanel } from './components/AuditAndUpgradePanel';
 import { DiffReviewer } from './components/DiffReviewer';
 import { ExportView } from './components/ExportView';
+import { AgentPanel } from './components/AgentPanel';
 import { ThemeMode, ThemeToggle } from './components/ThemeToggle';
 import { LAST_UPDATED_LABEL, UpdatesModal } from './components/UpdatesModal';
 
@@ -62,6 +74,18 @@ export default function App() {
   const [appliedCommands, setAppliedCommands] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
   const [isUpdatesOpen, setIsUpdatesOpen] = useState(false);
+
+  const [isAgentOpen, setIsAgentOpen] = useState(true);
+  const [agentApplyMode, setAgentApplyMode] = useState<AgentApplyMode>('auto');
+  const [agentMessages, setAgentMessages] = useState<AgentMessage[]>([]);
+  const [isAgentRunning, setIsAgentRunning] = useState(false);
+  const [mobileAgentActive, setMobileAgentActive] = useState(false);
+  const agentAbortRef = useRef<AbortController | null>(null);
+  const filesRef = useRef<LaravelFile[]>(files);
+
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -115,13 +139,15 @@ export default function App() {
     setArchitectureSummary(null);
     setProposal(null);
     setAppliedCommands([]);
+    agentAbortRef.current?.abort();
+    setAgentMessages([]);
+    setIsAgentRunning(false);
+    setMobileAgentActive(false);
 
     try {
       const parsed = await parseLaravelZipBuffer(bytes);
       if (parsed.files.length === 0) {
-        setZipError(
-          'No readable Laravel or Rust source files were found inside this archive (only vendor/target/binary files were present).'
-        );
+        setZipError('This zip archive does not contain any files.');
         setFiles([]);
         setRawMetadata(null);
         return;
@@ -254,7 +280,9 @@ export default function App() {
           phpVersion: metadata.phpVersion,
           instruction,
           targetPaths,
-          files: files.map((f) => ({ path: f.path, content: f.content })),
+          files: files
+            .filter((f) => !f.isBinary && f.layer !== LaravelLayer.DEPENDENCIES)
+            .map((f) => ({ path: f.path, content: f.content })),
         }),
       });
 
@@ -288,7 +316,9 @@ export default function App() {
           frameworkLabel: metadata.frameworkLabel,
           laravelVersion: metadata.laravelVersion,
           phpVersion: metadata.phpVersion,
-          files: files.map((f) => ({ path: f.path, content: f.content })),
+          files: files
+            .filter((f) => !f.isBinary && f.layer !== LaravelLayer.DEPENDENCIES)
+            .map((f) => ({ path: f.path, content: f.content })),
         }),
       });
 
@@ -414,6 +444,260 @@ export default function App() {
     }
   };
 
+  const handleStopAgent = useCallback(() => {
+    agentAbortRef.current?.abort();
+    agentAbortRef.current = null;
+    setIsAgentRunning(false);
+    setAgentMessages((prev) =>
+      prev.map((m) =>
+        m.isStreaming
+          ? {
+              ...m,
+              isStreaming: false,
+              text: m.text || 'Stopped by user.',
+              steps: m.steps?.map((s) => (s.status === 'running' ? { ...s, status: 'done' } : s)),
+            }
+          : m
+      )
+    );
+  }, []);
+
+  const handleRevertAgentTurn = useCallback((messageId: string) => {
+    setAgentMessages((prev) => {
+      const target = prev.find((m) => m.id === messageId);
+      if (!target?.revertSnapshots || target.reverted) return prev;
+      setFiles((currentFiles) => revertAgentTurn(currentFiles, target.revertSnapshots!));
+      return prev.map((m) => (m.id === messageId ? { ...m, reverted: true } : m));
+    });
+  }, []);
+
+  const handleSendAgentMessage = useCallback(
+    async (text: string) => {
+      if (!metadata || isAgentRunning) return;
+
+      const userMsgId = `user-${Date.now()}`;
+      const assistantMsgId = `asst-${Date.now()}`;
+      const historyPayload = agentMessages
+        .filter((m) => !m.error && m.text.trim())
+        .slice(-10)
+        .map((m) => ({ role: m.role, text: m.text }));
+
+      setAgentMessages((prev) => [
+        ...prev,
+        { id: userMsgId, role: 'user', text },
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          text: '',
+          steps: [],
+          changes: [],
+          commands: [],
+          isStreaming: true,
+        },
+      ]);
+      setIsAgentRunning(true);
+
+      const controller = new AbortController();
+      agentAbortRef.current = controller;
+
+      const turnSnapshots: Record<string, LaravelFile | null> = {};
+      const stagedChanges: UpgradeProposal['changes'] = [];
+      let turnText = '';
+
+      const patchAssistant = (updater: (msg: AgentMessage) => AgentMessage) => {
+        setAgentMessages((prev) =>
+          prev.map((m) => (m.id === assistantMsgId ? updater(m) : m))
+        );
+      };
+
+      try {
+        const response = await fetch('/api/agent/build', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            projectName: metadata.projectName,
+            stack: metadata.stack,
+            frameworkLabel: metadata.frameworkLabel,
+            laravelVersion: metadata.laravelVersion,
+            phpVersion: metadata.phpVersion,
+            activeFilePath: selectedPath,
+            message: text,
+            history: historyPayload,
+            files: filesRef.current.map((f) => ({
+              path: f.path,
+              layer: f.layer,
+              size: f.size,
+              isBinary: Boolean(f.isBinary),
+              content: f.isBinary ? undefined : f.content,
+            })),
+          }),
+        });
+
+        if (!response.ok || !response.body) {
+          let errText = `Server error (${response.status})`;
+          try {
+            const errJson = (await response.json()) as { error?: string };
+            if (errJson.error) errText = errJson.error;
+          } catch {
+            // Keep default error text
+          }
+          throw new Error(errText);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const { events, remainder } = parseSseChunk(buffer);
+          buffer = remainder;
+
+          for (const evt of events) {
+            let payload: Record<string, unknown> = {};
+            try {
+              payload = JSON.parse(evt.data) as Record<string, unknown>;
+            } catch {
+              continue;
+            }
+
+            if (evt.event === 'thought') {
+              const tText = String(payload.text ?? '').trim();
+              if (tText) {
+                const step: AgentToolStep = {
+                  id: `thought-${Date.now()}-${Math.random()}`,
+                  kind: 'thought',
+                  label: tText,
+                  status: 'done',
+                };
+                patchAssistant((m) => ({ ...m, steps: [...(m.steps ?? []), step] }));
+              }
+            } else if (evt.event === 'tool_call') {
+              const id = String(payload.id ?? Date.now());
+              const name = String(payload.name ?? 'tool');
+              const argsSummary = String(payload.argsSummary ?? '');
+              const step: AgentToolStep = {
+                id,
+                kind: 'tool_call',
+                name,
+                label: argsSummary ? `${name}(${argsSummary})` : name,
+                status: 'running',
+              };
+              patchAssistant((m) => ({ ...m, steps: [...(m.steps ?? []), step] }));
+            } else if (evt.event === 'tool_result') {
+              const callId = String(payload.callId ?? '');
+              const detail = String(payload.summary ?? 'Done');
+              patchAssistant((m) => ({
+                ...m,
+                steps: (m.steps ?? []).map((s) =>
+                  s.id === callId ? { ...s, status: 'done', detail } : s
+                ),
+              }));
+            } else if (evt.event === 'file_write') {
+              const path = String(payload.path ?? '');
+              const action = payload.action === 'create' ? 'create' : 'update';
+              const content = String(payload.content ?? '');
+              const summary = String(payload.summary ?? 'Updated file');
+
+              const changeEvt: AgentFileEvent = { path, action, summary, content };
+              patchAssistant((m) => ({ ...m, changes: [...(m.changes ?? []), changeEvt] }));
+
+              if (agentApplyMode === 'auto') {
+                const result = applyAgentFileWrite(filesRef.current, path, content);
+                if (!(result.path in turnSnapshots)) {
+                  turnSnapshots[result.path] = result.previous;
+                }
+                filesRef.current = result.files;
+                setFiles(result.files);
+                setSelectedPath(result.path);
+              } else {
+                stagedChanges.push({ path, action, summary, content });
+              }
+            } else if (evt.event === 'file_delete') {
+              const path = String(payload.path ?? '');
+              const summary = String(payload.summary ?? 'Deleted file');
+              const changeEvt: AgentFileEvent = { path, action: 'delete', summary };
+              patchAssistant((m) => ({ ...m, changes: [...(m.changes ?? []), changeEvt] }));
+
+              if (agentApplyMode === 'auto') {
+                const result = applyAgentFileDelete(filesRef.current, path);
+                if (result.previous && !(result.path in turnSnapshots)) {
+                  turnSnapshots[result.path] = result.previous;
+                }
+                filesRef.current = result.files;
+                setFiles(result.files);
+              }
+            } else if (evt.event === 'commands') {
+              const cmds = Array.isArray(payload.commands)
+                ? payload.commands.map((c) => String(c))
+                : [];
+              if (cmds.length > 0) {
+                setAppliedCommands((prev) => Array.from(new Set([...prev, ...cmds])));
+                patchAssistant((m) => ({
+                  ...m,
+                  commands: Array.from(new Set([...(m.commands ?? []), ...cmds])),
+                }));
+              }
+            } else if (evt.event === 'message') {
+              turnText = String(payload.text ?? '');
+              patchAssistant((m) => ({ ...m, text: turnText }));
+            } else if (evt.event === 'error') {
+              patchAssistant((m) => ({
+                ...m,
+                error: String(payload.message ?? 'Agent request failed.'),
+                isStreaming: false,
+              }));
+            } else if (evt.event === 'done') {
+              if (stagedChanges.length > 0 && agentApplyMode === 'stage') {
+                setProposal({
+                  summary: turnText ? turnText.split('\n')[0].slice(0, 140) : 'AI Builder staged changes',
+                  highlights: stagedChanges.map((c) => `${c.action.toUpperCase()} ${c.path}: ${c.summary}`),
+                  changes: stagedChanges,
+                  artisanCommands: Array.isArray(payload.commands)
+                    ? payload.commands.map((c) => String(c))
+                    : [],
+                });
+              }
+              patchAssistant((m) => ({
+                ...m,
+                isStreaming: false,
+                steps: (m.steps ?? []).map((s) => (s.status === 'running' ? { ...s, status: 'done' } : s)),
+                revertSnapshots: Object.keys(turnSnapshots).length > 0 ? turnSnapshots : undefined,
+              }));
+            }
+          }
+        }
+
+        patchAssistant((m) => ({
+          ...m,
+          isStreaming: false,
+          steps: (m.steps ?? []).map((s) => (s.status === 'running' ? { ...s, status: 'done' } : s)),
+          revertSnapshots:
+            m.revertSnapshots ??
+            (Object.keys(turnSnapshots).length > 0 ? turnSnapshots : undefined),
+        }));
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'AI Builder request failed.';
+        patchAssistant((m) => ({
+          ...m,
+          error: message,
+          isStreaming: false,
+          steps: (m.steps ?? []).map((s) => (s.status === 'running' ? { ...s, status: 'done' } : s)),
+        }));
+      } finally {
+        agentAbortRef.current = null;
+        setIsAgentRunning(false);
+      }
+    },
+    [metadata, isAgentRunning, agentMessages, selectedPath, agentApplyMode]
+  );
+
   return (
     <div className="min-h-screen h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <TopBar
@@ -453,18 +737,33 @@ export default function App() {
                   : metadata.phpVersion}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{metadata.totalFiles} source files</span>
-              {metadata.skippedEntries > 0 && (
+              <span className="font-mono tabular-nums">
+                {metadata.totalFiles} files · 0 skipped
+              </span>
+              {metadata.binaryFiles > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums text-slate-500 dark:text-slate-500">
-                    {metadata.skippedEntries} vendor/target/binary skipped
+                    {metadata.binaryFiles} binary
                   </span>
                 </>
               )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                aria-pressed={isAgentOpen}
+                onClick={() => setIsAgentOpen((prev) => !prev)}
+                className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border whitespace-nowrap shrink-0 ${
+                  isAgentOpen
+                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Bot className="w-3.5 h-3.5" aria-hidden="true" />
+                AI Builder
+              </button>
               <ThemeToggle theme={theme} onToggleTheme={handleToggleTheme} />
               <button
                 type="button"
@@ -478,7 +777,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="md:hidden px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-4 gap-1 shrink-0">
+          <div className="md:hidden px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-5 gap-1 shrink-0">
             {(
               [
                 ['explorer', 'Files'],
@@ -490,9 +789,12 @@ export default function App() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  setMobileAgentActive(false);
+                  setActiveTab(id);
+                }}
                 className={`px-2 py-1.5 text-xs font-medium rounded-md text-center whitespace-nowrap ${
-                  activeTab === id
+                  !mobileAgentActive && activeTab === id
                     ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
@@ -500,81 +802,119 @@ export default function App() {
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setMobileAgentActive(true)}
+              className={`px-2 py-1.5 text-xs font-medium rounded-md text-center whitespace-nowrap ${
+                mobileAgentActive
+                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Builder
+            </button>
           </div>
 
           <main className="flex-1 flex flex-col lg:flex-row min-h-0">
-            <div className={`${activeTab === 'explorer' ? 'block' : 'hidden'} lg:flex`}>
+            <div className={`${!mobileAgentActive && activeTab === 'explorer' ? 'block' : 'hidden'} lg:flex`}>
               <FileTreeSidebar
                 files={files}
                 selectedPath={selectedPath}
                 onSelectFile={(path) => {
                   setSelectedPath(path);
+                  setMobileAgentActive(false);
                   setActiveTab('explorer');
                 }}
                 onCreateNewFile={handleCreateNewFile}
               />
             </div>
 
-            {activeTab === 'explorer' && (
-              <CodeViewer
-                file={selectedFile}
-                onSaveFileContent={handleSaveFileContent}
-                onRevertFile={handleRevertFile}
-                onRunTargetedUpgrade={async (filePath, prompt) => {
-                  await handleRunUpgrade(prompt, [filePath]);
-                }}
-                isUpgrading={isUpgrading}
-              />
-            )}
+            <div className={`${mobileAgentActive ? 'hidden lg:flex' : 'flex'} flex-1 min-w-0 min-h-0`}>
+              {activeTab === 'explorer' && (
+                <CodeViewer
+                  file={selectedFile}
+                  onSaveFileContent={handleSaveFileContent}
+                  onRevertFile={handleRevertFile}
+                  onRunTargetedUpgrade={async (filePath, prompt) => {
+                    await handleRunUpgrade(prompt, [filePath]);
+                  }}
+                  isUpgrading={isUpgrading}
+                />
+              )}
 
-            {activeTab === 'audit' && (
-              <AuditAndUpgradePanel
+              {activeTab === 'audit' && (
+                <AuditAndUpgradePanel
+                  metadata={metadata}
+                  findings={combinedFindings}
+                  architectureSummary={architectureSummary}
+                  proposal={proposal}
+                  isUpgrading={isUpgrading}
+                  isDeepAuditing={isDeepAuditing}
+                  apiError={apiError}
+                  onRunUpgrade={handleRunUpgrade}
+                  onRunDeepAudit={handleRunDeepAudit}
+                  onApplyProposal={handleApplyAllProposal}
+                  onDiscardProposal={() => setProposal(null)}
+                  onReviewDiff={() => setActiveTab('diff')}
+                  onOpenFile={(path) => {
+                    const found = files.find((f) => f.path === path);
+                    if (found) {
+                      setSelectedPath(found.path);
+                      setActiveTab('explorer');
+                    }
+                  }}
+                />
+              )}
+
+              {activeTab === 'diff' && (
+                <DiffReviewer
+                  files={files}
+                  proposal={proposal}
+                  onApplySingleProposalChange={handleApplySingleProposalChange}
+                  onApplyAllProposal={handleApplyAllProposal}
+                  onRevertAppliedFile={handleRevertFile}
+                  onGoToAudit={() => setActiveTab('audit')}
+                />
+              )}
+
+              {activeTab === 'export' && (
+                <ExportView
+                  metadata={metadata}
+                  files={files}
+                  artisanCommands={appliedCommands}
+                  isExporting={isExporting}
+                  onDownloadZip={handleDownloadZip}
+                  onOpenFile={(path) => {
+                    setSelectedPath(path);
+                    setActiveTab('explorer');
+                  }}
+                />
+              )}
+            </div>
+
+            <div className={`${mobileAgentActive ? 'flex flex-1 min-h-0' : 'hidden'} ${isAgentOpen ? 'lg:flex' : 'lg:hidden'}`}>
+              <AgentPanel
                 metadata={metadata}
-                findings={combinedFindings}
-                architectureSummary={architectureSummary}
-                proposal={proposal}
-                isUpgrading={isUpgrading}
-                isDeepAuditing={isDeepAuditing}
-                apiError={apiError}
-                onRunUpgrade={handleRunUpgrade}
-                onRunDeepAudit={handleRunDeepAudit}
-                onApplyProposal={handleApplyAllProposal}
-                onDiscardProposal={() => setProposal(null)}
-                onReviewDiff={() => setActiveTab('diff')}
+                messages={agentMessages}
+                activeFilePath={selectedPath}
+                applyMode={agentApplyMode}
+                onChangeApplyMode={setAgentApplyMode}
+                isRunning={isAgentRunning}
+                onSendMessage={(msg) => void handleSendAgentMessage(msg)}
+                onStopRun={handleStopAgent}
+                onClearHistory={() => setAgentMessages([])}
+                onRevertTurn={handleRevertAgentTurn}
                 onOpenFile={(path) => {
                   const found = files.find((f) => f.path === path);
                   if (found) {
                     setSelectedPath(found.path);
+                    setMobileAgentActive(false);
                     setActiveTab('explorer');
                   }
                 }}
+                onClose={() => setIsAgentOpen(false)}
               />
-            )}
-
-            {activeTab === 'diff' && (
-              <DiffReviewer
-                files={files}
-                proposal={proposal}
-                onApplySingleProposalChange={handleApplySingleProposalChange}
-                onApplyAllProposal={handleApplyAllProposal}
-                onRevertAppliedFile={handleRevertFile}
-                onGoToAudit={() => setActiveTab('audit')}
-              />
-            )}
-
-            {activeTab === 'export' && (
-              <ExportView
-                metadata={metadata}
-                files={files}
-                artisanCommands={appliedCommands}
-                isExporting={isExporting}
-                onDownloadZip={handleDownloadZip}
-                onOpenFile={(path) => {
-                  setSelectedPath(path);
-                  setActiveTab('explorer');
-                }}
-              />
-            )}
+            </div>
           </main>
         </div>
       )}

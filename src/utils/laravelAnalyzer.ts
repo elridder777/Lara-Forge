@@ -294,16 +294,19 @@ export function analyzeLaravelProject(
   metadata: ProjectMetadata
 ): AuditFinding[] {
   const findings: AuditFinding[] = [];
+  const sourceFiles = files.filter(
+    (f) => !f.isBinary && f.layer !== LaravelLayer.DEPENDENCIES
+  );
 
   if (metadata.stack === 'php-laravel' || metadata.stack === 'hybrid') {
-    findings.push(...analyzePhpLaravel(files, metadata));
+    findings.push(...analyzePhpLaravel(sourceFiles, metadata));
   }
 
   if (metadata.stack === 'rust-laravel' || metadata.stack === 'hybrid') {
-    findings.push(...analyzeRustLaravel(files, metadata));
+    findings.push(...analyzeRustLaravel(sourceFiles, metadata));
   }
 
-  const hasControllers = files.some((f) => f.layer === LaravelLayer.CONTROLLERS);
+  const hasControllers = sourceFiles.some((f) => f.layer === LaravelLayer.CONTROLLERS);
   if (hasControllers && metadata.counts.tests === 0) {
     findings.push({
       id: 'missing-feature-tests',
