@@ -24,6 +24,7 @@ import { AuditAndUpgradePanel } from './components/AuditAndUpgradePanel';
 import { DiffReviewer } from './components/DiffReviewer';
 import { ExportView } from './components/ExportView';
 import { ThemeMode, ThemeToggle } from './components/ThemeToggle';
+import { LAST_UPDATED_LABEL, UpdatesModal } from './components/UpdatesModal';
 
 function getInitialTheme(): ThemeMode {
   if (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')) {
@@ -59,6 +60,7 @@ export default function App() {
   const [proposal, setProposal] = useState<UpgradeProposal | null>(null);
   const [appliedCommands, setAppliedCommands] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
+  const [isUpdatesOpen, setIsUpdatesOpen] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -554,6 +556,31 @@ export default function App() {
           </main>
         </div>
       )}
+
+      <footer className="px-6 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>© {new Date().getFullYear()} LaraForge. All rights reserved.</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+            ·
+          </span>
+          <span className="tabular-nums">Updated {LAST_UPDATED_LABEL}</span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="hidden sm:inline text-slate-400 dark:text-slate-500">
+            Laravel codebase inspector &amp; feature upgrader
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsUpdatesOpen(true)}
+            className="font-medium text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 underline decoration-slate-300 dark:decoration-slate-700 underline-offset-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 rounded"
+          >
+            Updates
+          </button>
+        </div>
+      </footer>
+
+      <UpdatesModal isOpen={isUpdatesOpen} onClose={() => setIsUpdatesOpen(false)} />
     </div>
   );
 }
